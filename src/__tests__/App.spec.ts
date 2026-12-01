@@ -37,10 +37,28 @@ const fixture: GeneratedAtlas = {
     theme: 'dark',
     layout: { algorithmVersion: 1, seed: 1, nodeSpacing: 40, clusterSpacing: 40, ticks: 20 },
   },
-  categories: [{ id: 'tools', name: 'Tools', color: '#34D399', order: 0 }],
+  categories: [
+    { id: 'tools', name: 'Tools', color: '#34D399', order: 0 },
+    { id: 'templates', name: 'Templates', color: '#86BBFD', order: 1 },
+  ],
   repositories: [
-    repo('vue', 'vuejs', 'core', 'Build interactive interfaces.'),
-    repo('vite', 'vitejs', 'vite', 'Build and preview web projects.'),
+    {
+      ...repo('vue', 'vuejs', 'core', 'Build interactive interfaces.'),
+      tags: ['components', 'JavaScript'],
+      origin: 'owned',
+      starred: true,
+    },
+    {
+      ...repo('vite', 'vitejs', 'vite', 'Build and preview web projects.'),
+      tags: ['build', 'javascript'],
+      secondaryCategoryIds: ['templates'],
+    },
+    {
+      ...repo('legacy', 'example', 'legacy', 'Read an archived example.'),
+      tags: ['components'],
+      archived: true,
+      origin: 'fork',
+    },
   ],
   relationships: [{ id: 'tool-pair', source: 'vue', target: 'vite', type: 'related-to' }],
   layout: {
@@ -48,6 +66,7 @@ const fixture: GeneratedAtlas = {
     nodes: [
       { id: 'vue', x: -18, y: 0, radius: 8 },
       { id: 'vite', x: 18, y: 0, radius: 8 },
+      { id: 'legacy', x: 0, y: 18, radius: 8 },
     ],
     clusters: [
       {
@@ -117,7 +136,7 @@ describe('RepoAtlas', () => {
     expect(first.text()).toContain(`${fixture.repositories.length} repositories`)
     expect(mountScene.mock.lastCall?.[3].nodes).toHaveLength(fixture.repositories.length)
     expect(container.querySelectorAll('canvas')).toHaveLength(1)
-    expect(first.find('[role="status"]').exists()).toBe(false)
+    expect(first.find('.atlas-status').exists()).toBe(false)
 
     first.unmount()
     expect(container.querySelectorAll('canvas')).toHaveLength(0)
@@ -133,10 +152,10 @@ describe('RepoAtlas', () => {
     mountScene.mockRejectedValueOnce(new Error('WebGL unavailable'))
     const wrapper = mount(App)
 
-    expect(wrapper.get('[role="status"]').text()).toBe('Loading the map…')
+    expect(wrapper.get('.atlas-status').text()).toBe('Loading the map…')
     await flushPromises()
     expect(wrapper.get('[role="alert"]').text()).toContain('The map renderer could not start')
-    expect(wrapper.find('[role="status"]').exists()).toBe(false)
+    expect(wrapper.find('.atlas-status[role="status"]').exists()).toBe(false)
     wrapper.unmount()
   })
 
@@ -156,7 +175,7 @@ describe('RepoAtlas', () => {
     expect(label.text()).toBe('vuejs/core')
     expect(label.attributes('data-node-id')).toBe('vue')
     expect(label.attributes('style')).toContain('--anchor-x: 120px')
-    expect(wrapper.get<HTMLSelectElement>('#atlas-repository').element.value).toBe('vue')
+    expect(wrapper.get('[data-repository-id="vue"]').attributes('aria-pressed')).toBe('true')
     expect(wrapper.get('.atlas-repository-summary h2').text()).toBe('vuejs/core')
     expect(wrapper.get('.atlas-repository-summary a').attributes('href')).toBe(
       'https://github.com/vuejs/core',
@@ -173,13 +192,15 @@ describe('RepoAtlas', () => {
     wrapper.unmount()
   })
 
-  it('selects a repository through its labeled HTML control and shows plain details', async () => {
-    const wrapper = mount(App)
+  it('selects a ranked repository and gives keyboard users focus in its details', async () => {
+    const wrapper = mount(App, { attachTo: document.body })
     await flushPromises()
-    expect(wrapper.get('label[for="atlas-repository"]').text()).toBe('Repository')
+    expect(wrapper.get('label[for="atlas-search"]').text()).toBe('Search repositories')
     setSelection.mockClear()
 
-    await wrapper.get('#atlas-repository').setValue('vite')
+    await wrapper.get('#atlas-search').setValue('https://github.com/vitejs/vite')
+    expect(wrapper.get('#atlas-result-count').text()).toBe('1 of 3 repositories')
+    await wrapper.get('[data-repository-id="vite"]').trigger('click', { detail: 0 })
 
     expect(setSelection).toHaveBeenCalledExactlyOnceWith('vite')
     expect(wrapper.get('.atlas-repository-summary h2').text()).toBe('vitejs/vite')
@@ -190,10 +211,79 @@ describe('RepoAtlas', () => {
     expect(link.text()).toBe('Open on GitHub')
     expect(link.attributes('href')).toBe('https://github.com/vitejs/vite')
     expect(link.attributes('target')).toBeUndefined()
+    expect(document.activeElement).toBe(wrapper.get('.atlas-repository-summary h2').element)
 
-    await wrapper.get('#atlas-repository').setValue('')
+    const clearSelection = wrapper
+      .findAll('button')
+      .find((button) => button.text() === 'Clear selection')
+    if (!clearSelection) throw new Error('Missing clear selection button')
+    await clearSelection.trigger('click')
     expect(setSelection).toHaveBeenLastCalledWith(undefined)
     expect(wrapper.find('.atlas-repository-summary').exists()).toBe(false)
+    expect(document.activeElement).toBe(wrapper.get('[data-repository-id="vite"]').element)
+    wrapper.unmount()
+  })
+
+  it('updates ranked results, category counts, and the archived filter', async () => {
+    const wrapper = mount(App)
+    await flushPromises()
+
+    const ids = () =>
+      wrapper.findAll('[data-repository-id]').map((item) => item.attributes('data-repository-id'))
+    const check = (label: string) => {
+      const item = wrapper
+        .findAll('label')
+        .find((item) => item.text().toLowerCase() === label.toLowerCase())
+      if (!item) throw new Error(`Missing filter ${label}`)
+      return item.get('input')
+    }
+
+    expect(ids()).toEqual(['vite', 'vue'])
+    expect(wrapper.get('#atlas-category-count-tools').text()).toBe('2 / 3')
+    await check('Templates').setValue(true)
+    expect(ids()).toEqual(['vite'])
+    await check('Owned').setValue(true)
+    expect(ids()).toEqual([])
+    expect(wrapper.get('#atlas-results').text()).toBe(
+      'No repositories match. Try a different search or adjust the filters.',
+    )
+
+    const clearFilters = wrapper
+      .findAll('button')
+      .find((button) => button.text() === 'Clear filters')
+    if (!clearFilters) throw new Error('Missing clear filters button')
+    await clearFilters.trigger('click')
+    await check('Include archived').setValue(true)
+    expect(ids()).toEqual(['legacy', 'vite', 'vue'])
+    expect(wrapper.get('#atlas-category-count-tools').text()).toBe('3 / 3')
+    await check('components').setValue(true)
+    expect(ids()).toEqual(['legacy', 'vue'])
+    await check('javascript').setValue(true)
+    expect(ids()).toEqual(['vue'])
+    wrapper.unmount()
+  })
+
+  it('keeps selection details while excluded and reveals the repository with compatible filters', async () => {
+    const wrapper = mount(App)
+    await flushPromises()
+    await wrapper.get('[data-repository-id="vue"]').trigger('click')
+    const starred = wrapper.findAll('label').find((label) => label.text() === 'Starred')
+    if (!starred) throw new Error('Missing starred filter')
+    await starred.get('input').setValue(true)
+    await wrapper.get('#atlas-search').setValue('vite')
+
+    expect(wrapper.find('[data-repository-id="vue"]').exists()).toBe(false)
+    expect(wrapper.get('.atlas-repository-summary h2').text()).toBe('vuejs/core')
+    expect(wrapper.get('.atlas-repository-summary').text()).toContain('outside the current results')
+    expect(setSelection).toHaveBeenLastCalledWith(undefined)
+
+    const reveal = wrapper.findAll('button').find((button) => button.text() === 'Show in results')
+    if (!reveal) throw new Error('Missing reveal button')
+    await reveal.trigger('click')
+    expect(wrapper.get<HTMLInputElement>('#atlas-search').element.value).toBe('')
+    expect(wrapper.get('[data-repository-id="vue"]').attributes('aria-pressed')).toBe('true')
+    expect(starred.get<HTMLInputElement>('input').element.checked).toBe(true)
+    expect(setSelection).toHaveBeenLastCalledWith('vue')
     wrapper.unmount()
   })
 
@@ -208,20 +298,21 @@ describe('RepoAtlas', () => {
     createModel.mockReturnValueOnce(model)
     const wrapper = mount(App)
     await flushPromises()
-    await wrapper.get('#atlas-repository').setValue('vue')
+    await wrapper.get('[data-repository-id="vue"]').trigger('click')
 
     expect(wrapper.get('.atlas-repository-summary p').text()).toBe(purpose)
     expect(wrapper.find('.atlas-repository-summary em').exists()).toBe(false)
     wrapper.unmount()
   })
 
-  it('keeps the catalog selector and link usable when WebGL is unavailable', async () => {
+  it('keeps search, filters, and the repository link usable when WebGL is unavailable', async () => {
     mountScene.mockRejectedValueOnce(new Error('WebGL unavailable'))
     const wrapper = mount(App)
     await flushPromises()
     expect(wrapper.get('[role="alert"]').text()).toContain('The map renderer could not start')
 
-    await wrapper.get('#atlas-repository').setValue('vue')
+    await wrapper.get('#atlas-search').setValue('interactive interfaces')
+    await wrapper.get('[data-repository-id="vue"]').trigger('click')
     expect(wrapper.get('.atlas-repository-summary a').attributes('href')).toBe(
       'https://github.com/vuejs/core',
     )
@@ -241,8 +332,8 @@ describe('RepoAtlas', () => {
 
       const wrapper = mount(App)
       await flushPromises()
-      await wrapper.get('#atlas-repository').setValue('vue')
-      await wrapper.get('#atlas-repository').setValue('vite')
+      await wrapper.get('[data-repository-id="vue"]').trigger('click')
+      await wrapper.get('[data-repository-id="vite"]').trigger('click')
       expect(wrapper.get('.atlas-repository-summary h2').text()).toBe('vitejs/vite')
       expect(setSelection).not.toHaveBeenCalled()
       if (unmount) wrapper.unmount()
@@ -265,7 +356,7 @@ describe('RepoAtlas', () => {
     const wrapper = mount(App)
     await flushPromises()
     expect(wrapper.get('[role="alert"]').text()).toBe('The published catalog could not be loaded.')
-    expect(wrapper.find('#atlas-repository').exists()).toBe(false)
+    expect(wrapper.find('#atlas-search').exists()).toBe(false)
     expect(mountScene).not.toHaveBeenCalled()
     wrapper.unmount()
   })
@@ -282,7 +373,7 @@ describe('RepoAtlas', () => {
     const wrapper = mount(App)
     await flushPromises()
     expect(wrapper.get('[role="status"]').text()).toBe('The catalog has no repositories yet.')
-    expect(wrapper.find('#atlas-repository').exists()).toBe(false)
+    expect(wrapper.find('#atlas-search').exists()).toBe(false)
     expect(mountScene).not.toHaveBeenCalled()
     wrapper.unmount()
   })

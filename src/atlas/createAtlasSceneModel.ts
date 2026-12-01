@@ -1,6 +1,6 @@
-import { createCatalog, type Catalog } from '../domain/catalog'
+import { createCatalog, type Catalog, type CatalogRepository } from '../domain/catalog'
 import { parseGeneratedAtlas } from '../domain/generatedAtlas'
-import type { RepositoryOrigin } from '../domain/types'
+import type { Category, RepositoryOrigin } from '../domain/types'
 import type { Bounds } from '../layout/layoutSchema'
 
 export interface AtlasSceneNode {
@@ -32,16 +32,25 @@ export interface AtlasSceneData {
 interface AtlasSceneModel {
   title: string
   catalog: Readonly<Catalog>
+  repositories: readonly CatalogRepository[]
+  categories: readonly Readonly<Category>[]
   scene: AtlasSceneData
 }
 
 export function createAtlasSceneModel(raw: unknown): AtlasSceneModel {
   const atlas = parseGeneratedAtlas(raw)
   const catalog = createCatalog(atlas)
+  const repositories: CatalogRepository[] = []
+  const categories = atlas.categories.map(({ id }) => {
+    const category = catalog.getCategory(id)
+    if (!category) throw new Error('Unresolved atlas category: ' + id)
+    return category
+  })
   const nodes = atlas.layout.nodes.map((position): AtlasSceneNode => {
     const repo = catalog.getRepository(position.id)
     const category = repo && catalog.getCategory(repo.primaryCategoryId)
     if (!repo || !category) throw new Error('Unresolved atlas node: ' + position.id)
+    repositories.push(repo)
     return {
       ...position,
       label: `${repo.owner}/${repo.name}`,
@@ -73,6 +82,8 @@ export function createAtlasSceneModel(raw: unknown): AtlasSceneModel {
   return {
     title: atlas.config.title,
     catalog,
+    repositories: Object.freeze(repositories),
+    categories: Object.freeze(categories),
     scene: { bounds: atlas.layout.bounds, nodes, regions, edges },
   }
 }
