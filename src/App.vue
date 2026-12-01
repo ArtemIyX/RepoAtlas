@@ -12,6 +12,7 @@ import {
 import { getRepositoryDetails } from './domain/repositoryDetails'
 import { createRepositorySearch } from './domain/repositorySearch'
 import generatedAtlas from './generated/atlas.json'
+import { startRepositoryNavigation, type RepositoryLocation } from './router/repositoryNavigation'
 
 const canvasHost = ref<HTMLElement | null>(null)
 const mapRegion = ref<HTMLElement | null>(null)
@@ -25,7 +26,9 @@ const discoveryPanel = ref<InstanceType<typeof RepositoryDiscovery> | null>(null
 const detailsDialog = ref<InstanceType<typeof RepositoryDetailsDialog> | null>(null)
 const query = ref('')
 const filters = shallowRef(defaultDiscoveryFilters)
+const linkError = ref('')
 let sceneSelection: AtlasSceneSelection | undefined
+let navigation: ReturnType<typeof startRepositoryNavigation> | undefined
 let detailsOpener: HTMLElement | undefined
 
 const search = computed(() => {
@@ -80,16 +83,36 @@ watch(
 function openRepository(id: string, opener?: HTMLElement) {
   if (!model.value?.catalog.getRepository(id)) return
   if (!selectedRepositoryId.value) detailsOpener = opener
-  sceneSelection?.setInputEnabled(false)
-  selectedRepositoryId.value = id
-  focusedRepositoryId.value = undefined
+  navigation?.open(id)
+}
+
+function applyLocation(location: RepositoryLocation) {
+  linkError.value = ''
+  if (location.kind === 'repository' && model.value?.catalog.getRepository(location.id)) {
+    sceneSelection?.setInputEnabled(false)
+    selectedRepositoryId.value = location.id
+    focusedRepositoryId.value = undefined
+    return
+  }
+  if (location.kind !== 'overview') {
+    focusedRepositoryId.value = undefined
+    linkError.value =
+      location.kind === 'invalid'
+        ? 'This atlas link is invalid.'
+        : 'The repository in this atlas link is no longer in the catalog.'
+  }
+  void hideRepository()
+}
+
+function closeRepository() {
+  navigation?.close()
 }
 
 function selectFromList(id: string, opener: HTMLElement) {
   if (results.value?.matchingIds.has(id)) openRepository(id, opener)
 }
 
-async function closeRepository(restoreFocus = true) {
+async function hideRepository() {
   if (!selectedRepositoryId.value) return
   const opener = detailsOpener
   detailsOpener = undefined
@@ -97,19 +120,19 @@ async function closeRepository(restoreFocus = true) {
   await nextTick()
   if (selectedRepositoryId.value || lifetime.signal.aborted) return
   sceneSelection?.setInputEnabled(true)
-  if (restoreFocus) {
-    if (opener?.isConnected) opener.focus()
-    else discoveryPanel.value?.focusResult()
-  }
+  if (focusedRepositoryId.value) return
+  if (opener?.isConnected) opener.focus()
+  else discoveryPanel.value?.focusResult()
 }
 
 async function focusRepositoryOnMap() {
   const id = mapSelectedId.value
   if (!id || !sceneSelection) return
-  await closeRepository(false)
+  focusedRepositoryId.value = id
+  closeRepository()
+  await nextTick()
   if (selectedRepositoryId.value || lifetime.signal.aborted || !results.value?.matchingIds.has(id))
     return
-  focusedRepositoryId.value = id
   mapRegion.value?.focus()
   sceneSelection.focusNode(id)
 }
@@ -157,6 +180,7 @@ onMounted(async () => {
     status.value = 'catalog-error'
     return
   }
+  navigation = startRepositoryNavigation(window, applyLocation)
   if (model.value.scene.nodes.length === 0) {
     status.value = 'empty'
     return
@@ -191,7 +215,10 @@ onMounted(async () => {
   }
 })
 
-onBeforeUnmount(() => lifetime.abort())
+onBeforeUnmount(() => {
+  navigation?.dispose()
+  lifetime.abort()
+})
 </script>
 
 <template>
@@ -209,9 +236,17 @@ onBeforeUnmount(() => lifetime.abort())
       </div>
     </header>
 
-    <div class="atlas-layout" :class="{ 'atlas-layout--details': model?.scene.nodes.length }">
-      <div v-if="model && results && model.repositories.length > 0" class="atlas-details">
+    <div
+      class="atlas-layout"
+      :class="{ 'atlas-layout--details': model?.scene.nodes.length || linkError }"
+    >
+      <div
+        v-if="model && results && (model.repositories.length > 0 || linkError)"
+        class="atlas-details"
+      >
+        <p v-if="linkError" class="atlas-link-error" role="alert">{{ linkError }}</p>
         <RepositoryDiscovery
+          v-if="model.repositories.length > 0"
           ref="discoveryPanel"
           v-model:query="query"
           v-model:filters="filters"
@@ -339,6 +374,11 @@ body {
   border-radius: var(--atlas-radius);
   background: var(--atlas-surface);
   overflow-wrap: anywhere;
+}
+
+.atlas-link-error {
+  margin: 0 0 1rem;
+  color: #ffd5a1;
 }
 
 .atlas :is(button, input, summary, a, [tabindex]):focus-visible {

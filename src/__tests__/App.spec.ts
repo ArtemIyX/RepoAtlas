@@ -142,6 +142,7 @@ afterAll(() => {
 
 describe('RepoAtlas', () => {
   beforeEach(() => {
+    window.history.replaceState(null, '', window.location.pathname)
     mountScene.mockReset()
     mountScene.mockResolvedValue(sceneHandle)
     createModel.mockReset()
@@ -472,6 +473,60 @@ describe('RepoAtlas', () => {
     await reset.trigger('click')
     expect(resetView).toHaveBeenCalledOnce()
     expect(wrapper.get('[data-repository-id="vite"]').attributes('aria-pressed')).toBe('true')
+    wrapper.unmount()
+  })
+
+  it('opens a direct repository link immediately and honors route changes during scene initialization', async () => {
+    window.history.replaceState(null, '', '/RepoAtlas/#repo/vue')
+    let finish!: (selection: AtlasSceneSelection) => void
+    mountScene.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve
+      }),
+    )
+
+    const wrapper = mount(App)
+    await flushPromises()
+    expect(wrapper.get('dialog[open] h2').text()).toBe('vuejs/core')
+    const original = wrapper.get('dialog').element
+    expect(focusNode).not.toHaveBeenCalled()
+
+    window.history.pushState(null, '', '#repo/vite')
+    window.dispatchEvent(new PopStateEvent('popstate'))
+    await wrapper.vm.$nextTick()
+    expect(wrapper.get('dialog[open] h2').text()).toBe('vitejs/vite')
+    expect(wrapper.get('dialog').element).toBe(original)
+
+    finish(sceneHandle)
+    await flushPromises()
+    expect(setSelection).toHaveBeenLastCalledWith('vite')
+    expect(setInputEnabled).toHaveBeenLastCalledWith(false)
+    expect(focusNode).not.toHaveBeenCalled()
+    const historyLength = window.history.length
+
+    await wrapper.get('dialog header button').trigger('click')
+    expect(window.location.pathname).toBe('/RepoAtlas/')
+    expect(window.location.hash).toBe('')
+    expect(window.history.length).toBe(historyLength)
+    wrapper.unmount()
+  })
+
+  it('reports invalid and missing repository links while keeping search usable', async () => {
+    window.history.replaceState(null, '', '#repo/%zz')
+    const wrapper = mount(App)
+    await flushPromises()
+    expect(wrapper.get('.atlas-link-error').text()).toBe('This atlas link is invalid.')
+    expect(wrapper.find('dialog').exists()).toBe(false)
+
+    window.history.pushState(null, '', '#repo/missing')
+    window.dispatchEvent(new HashChangeEvent('hashchange'))
+    await wrapper.vm.$nextTick()
+    expect(wrapper.get('.atlas-link-error').text()).toContain('no longer in the catalog')
+
+    await wrapper.get('[data-repository-id="vite"]').trigger('click')
+    expect(wrapper.get('dialog[open] h2').text()).toBe('vitejs/vite')
+    expect(wrapper.find('.atlas-link-error').exists()).toBe(false)
+    expect(window.location.hash).toBe('#repo/vite')
     wrapper.unmount()
   })
 
