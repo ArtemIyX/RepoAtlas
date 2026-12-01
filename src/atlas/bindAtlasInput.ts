@@ -1,23 +1,24 @@
-import type { SampleNode } from './sampleGraph'
-
 export const dragThreshold = 5
 
-interface AtlasInputOptions {
-  hitNode: (clientX: number, clientY: number) => SampleNode | undefined
-  selectNode: (node: SampleNode) => void
-  openSampleAction: (node: SampleNode) => void
+interface AtlasInputOptions<Node> {
+  hitNode: (clientX: number, clientY: number) => Node | undefined
+  selectNode: (node: Node) => void
+  contextAction?: (node: Node) => void
 }
 
-interface Candidate {
+interface Candidate<Node> {
   pointerId: number
   x: number
   y: number
-  node: SampleNode
+  node: Node
 }
 
-export function bindAtlasInput(canvas: HTMLCanvasElement, options: AtlasInputOptions): () => void {
+export function bindAtlasInput<Node extends { id: string }>(
+  canvas: HTMLCanvasElement,
+  options: AtlasInputOptions<Node>,
+): () => void {
   const activePointers = new Set<number>()
-  let candidate: Candidate | undefined
+  let candidate: Candidate<Node> | undefined
 
   function pointerDown(event: PointerEvent) {
     if (event.button !== 0) return
@@ -74,9 +75,9 @@ export function bindAtlasInput(canvas: HTMLCanvasElement, options: AtlasInputOpt
   function contextMenu(event: MouseEvent) {
     if (event.button !== 2 || ('pointerType' in event && event.pointerType === 'touch')) return
     const node = options.hitNode(event.clientX, event.clientY)
-    if (node) {
+    if (node && options.contextAction) {
       event.preventDefault()
-      options.openSampleAction(node)
+      options.contextAction(node)
     }
   }
 
@@ -88,7 +89,7 @@ export function bindAtlasInput(canvas: HTMLCanvasElement, options: AtlasInputOpt
   window.addEventListener('pointermove', pointerMove, capture)
   window.addEventListener('pointerup', pointerUp, capture)
   window.addEventListener('pointercancel', cancelPointer, capture)
-  canvas.addEventListener('contextmenu', contextMenu, { signal })
+  if (options.contextAction) canvas.addEventListener('contextmenu', contextMenu, { signal })
   canvas.addEventListener('lostpointercapture', losePointerCapture, { signal })
   window.addEventListener('blur', resetPointers, { signal })
 
@@ -98,6 +99,6 @@ export function bindAtlasInput(canvas: HTMLCanvasElement, options: AtlasInputOpt
   }
 }
 
-function hasMoved(event: PointerEvent, candidate: Candidate): boolean {
+function hasMoved(event: PointerEvent, candidate: { x: number; y: number }): boolean {
   return Math.hypot(event.clientX - candidate.x, event.clientY - candidate.y) >= dragThreshold
 }

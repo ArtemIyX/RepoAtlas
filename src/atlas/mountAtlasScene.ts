@@ -1,7 +1,8 @@
-import { Application, Graphics, Sprite, type Texture } from 'pixi.js'
+import { Application, Graphics, Sprite, Text, type Texture } from 'pixi.js'
 import { Viewport } from 'pixi-viewport'
+import { getAtlasFraming } from './atlasCamera'
 import { bindAtlasInput, dragThreshold } from './bindAtlasInput'
-import { sampleEdges, sampleNodes, type SampleNode, worldHeight, worldWidth } from './sampleGraph'
+import type { AtlasSceneData, AtlasSceneNode } from './createAtlasSceneModel'
 
 export interface NodeAnchor {
   x: number
@@ -11,15 +12,15 @@ export interface NodeAnchor {
 }
 
 interface AtlasSceneCallbacks {
-  selectNode: (node: SampleNode) => void
+  selectNode: (node: AtlasSceneNode) => void
   positionLabel: (anchor: NodeAnchor | null) => void
-  openSampleAction: (node: SampleNode) => void
 }
 
 export async function mountAtlasScene(
   host: HTMLElement,
   signal: AbortSignal,
   callbacks: AtlasSceneCallbacks,
+  scene: AtlasSceneData,
 ): Promise<void> {
   const app = new Application()
   let viewport: Viewport | undefined
@@ -51,11 +52,12 @@ export async function mountAtlasScene(
     })
     signal.throwIfAborted()
 
+    const framing = getAtlasFraming(scene.bounds, app.screen.width, app.screen.height)
     const camera = new Viewport({
       screenWidth: app.screen.width,
       screenHeight: app.screen.height,
-      worldWidth,
-      worldHeight,
+      worldWidth: framing.worldWidth,
+      worldHeight: framing.worldHeight,
       events: app.renderer.events,
       ticker: app.ticker,
       passiveWheel: false,
@@ -63,20 +65,45 @@ export async function mountAtlasScene(
     })
     viewport = camera
     app.stage.addChild(camera)
-    camera
-      .drag({ mouseButtons: 'left', wheel: false })
-      .pinch()
-      .wheel({ trackpadPinch: true })
-      .clampZoom({ minScale: 0.1, maxScale: 3.2 })
+    camera.drag({ mouseButtons: 'left', wheel: false }).pinch().wheel({ trackpadPinch: true })
+
+    const regions = new Graphics()
+    camera.addChild(regions)
+    for (const region of scene.regions) {
+      regions
+        .circle(region.x, region.y, region.radius)
+        .fill({ color: region.color, alpha: 0.075 })
+        .stroke({ color: region.color, alpha: 0.25, width: 1.2 })
+    }
 
     const connections = new Graphics()
     camera.addChild(connections)
-    for (const edge of sampleEdges) {
-      const from = sampleNodes[edge.from]
-      const to = sampleNodes[edge.to]
+    const nodesById = new Map(scene.nodes.map((node) => [node.id, node]))
+    for (const edge of scene.edges) {
+      const from = nodesById.get(edge.source)
+      const to = nodesById.get(edge.target)
       if (from && to) connections.moveTo(from.x, from.y).lineTo(to.x, to.y)
     }
     connections.stroke({ color: 0x7187ac, width: 1.4, alpha: 0.55 })
+
+    for (const region of scene.regions) {
+      const label = new Text({
+        text: region.label,
+        style: {
+          fill: 0xe8edf8,
+          fontFamily: 'system-ui, sans-serif',
+          fontSize: 18,
+          fontWeight: '600',
+          align: 'center',
+          wordWrap: true,
+          wordWrapWidth: region.radius * 1.4,
+          breakWords: true,
+        },
+      })
+      label.anchor.set(0.5, 0)
+      label.position.set(region.x, region.y - region.radius + 10)
+      camera.addChild(label)
+    }
 
     const glyph = new Graphics().circle(0, 0, 12).fill(0xffffff)
     try {
@@ -84,24 +111,41 @@ export async function mountAtlasScene(
     } finally {
       glyph.destroy({ context: true })
     }
-    for (const node of sampleNodes) {
+    const marks = new Graphics()
+    for (const node of scene.nodes) {
       const sprite = new Sprite({ texture: nodeTexture, anchor: 0.5 })
       sprite.position.set(node.x, node.y)
       sprite.setSize(node.radius * 2)
       sprite.tint = node.color
       camera.addChild(sprite)
+
+      const { x, y, radius } = node
+      if (node.origin === 'owned') {
+        marks.circle(x, y, radius * 0.7).stroke({ color: 0x101826, width: radius * 0.15 })
+      } else if (node.origin === 'fork') {
+        const half = radius * 0.37
+        marks.rect(x - half, y - half, 2 * half, 2 * half).stroke({
+          color: 0x101826,
+          width: radius * 0.15,
+        })
+      }
+      if (node.starred) {
+        marks.circle(x, y - radius * 0.35, radius * 0.23).fill(0xffe6a3)
+      }
     }
+    camera.addChild(marks)
 
     let hasNavigated = false
+    let fitting = false
     const markNavigated = () => {
-      hasNavigated = true
+      if (!fitting) hasNavigated = true
     }
     camera.on('moved', markNavigated)
     camera.on('zoomed', markNavigated)
 
-    let selectedNode: SampleNode | undefined
+    let selectedNode: AtlasSceneNode | undefined
 
-    function projectNode(node: SampleNode, bounds: DOMRect) {
+    function projectNode(node: AtlasSceneNode, bounds: DOMRect) {
       const point = camera.toScreen(node.x, node.y)
       return {
         x: (point.x / app.screen.width) * bounds.width,
@@ -109,7 +153,7 @@ export async function mountAtlasScene(
       }
     }
 
-    function hitNode(clientX: number, clientY: number): SampleNode | undefined {
+    function hitNode(clientX: number, clientY: number): AtlasSceneNode | undefined {
       const bounds = app.canvas.getBoundingClientRect()
       const x = clientX - bounds.left
       const y = clientY - bounds.top
@@ -118,8 +162,8 @@ export async function mountAtlasScene(
       // The last matching glyph is drawn on top.
       const scaleX = (camera.scale.x * bounds.width) / app.screen.width
       const scaleY = (camera.scale.y * bounds.height) / app.screen.height
-      let hit: SampleNode | undefined
-      for (const node of sampleNodes) {
+      let hit: AtlasSceneNode | undefined
+      for (const node of scene.nodes) {
         const point = projectNode(node, bounds)
         const radiusX = node.radius * scaleX
         const radiusY = node.radius * scaleY
@@ -142,23 +186,39 @@ export async function mountAtlasScene(
       const { width, height, resolution } = measureHost(host)
       if (width < 2 || height < 2) return
       const center = camera.center
-      if (
-        width !== app.screen.width ||
-        height !== app.screen.height ||
-        resolution !== app.renderer.resolution
-      ) {
-        app.renderer.resize(width, height, resolution)
-        camera.resize(width, height)
+      const scale = camera.scale.x
+      const {
+        fitScale,
+        minScale,
+        maxScale,
+        center: overview,
+      } = getAtlasFraming(scene.bounds, width, height)
+      fitting = true
+      try {
+        if (
+          width !== app.screen.width ||
+          height !== app.screen.height ||
+          resolution !== app.renderer.resolution
+        ) {
+          app.renderer.resize(width, height, resolution)
+          camera.resize(width, height)
+        }
+        camera.clampZoom({ minScale, maxScale })
+        camera.setZoom(hasNavigated ? scale : fitScale).moveCenter(hasNavigated ? center : overview)
+        camera.hitArea = camera.getVisibleBounds()
+      } finally {
+        fitting = false
       }
-      if (hasNavigated) camera.moveCenter(center)
-      else camera.fit().moveCenter(worldWidth / 2, worldHeight / 2)
       updateSelectedPosition()
     }
     resize = layout
     layout()
 
     app.canvas.setAttribute('role', 'img')
-    app.canvas.setAttribute('aria-label', 'Map of 50 sample repositories connected by lines')
+    app.canvas.setAttribute(
+      'aria-label',
+      `Map of ${scene.nodes.length} repositories connected by lines`,
+    )
     host.append(app.canvas)
     const disposeInput = bindAtlasInput(app.canvas, {
       hitNode,
@@ -167,7 +227,6 @@ export async function mountAtlasScene(
         callbacks.selectNode(node)
         updateSelectedPosition()
       },
-      openSampleAction: callbacks.openSampleAction,
     })
     camera.on('moved', updateSelectedPosition)
     disposeInteractions = () => {

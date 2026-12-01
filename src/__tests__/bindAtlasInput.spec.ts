@@ -1,20 +1,19 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { bindAtlasInput, dragThreshold } from '../atlas/bindAtlasInput'
-import type { SampleNode } from '../atlas/sampleGraph'
-
-const node = { id: 'target', label: 'Target', x: 50, y: 60, color: 0xffffff, radius: 5 }
-const otherNode = { ...node, id: 'other', label: 'Other' }
+const node = { id: 'target' }
+const otherNode = { id: 'other' }
+type Node = typeof node
 
 function setup() {
   const canvas = document.createElement('canvas')
   document.body.append(canvas)
-  const hitNode = vi.fn<(x: number, y: number) => SampleNode | undefined>((x) => {
+  const hitNode = vi.fn<(x: number, y: number) => Node | undefined>((x) => {
     if (x === 50) return node
     if (x === 51) return otherNode
   })
-  const selectNode = vi.fn<(node: SampleNode) => void>()
-  const openSampleAction = vi.fn<(node: SampleNode) => void>()
-  const dispose = bindAtlasInput(canvas, { hitNode, selectNode, openSampleAction })
+  const selectNode = vi.fn<(node: Node) => void>()
+  const contextAction = vi.fn<(node: Node) => void>()
+  const dispose = bindAtlasInput(canvas, { hitNode, selectNode, contextAction })
   cleanup.push(() => {
     dispose()
     canvas.remove()
@@ -35,7 +34,7 @@ function setup() {
     )
   }
 
-  return { canvas, selectNode, openSampleAction, dispose, pointer }
+  return { canvas, selectNode, contextAction, dispose, pointer }
 }
 
 const cleanup: Array<() => void> = []
@@ -43,7 +42,7 @@ afterEach(() => {
   for (const dispose of cleanup.splice(0)) dispose()
 })
 
-describe('sample map gestures', () => {
+describe('atlas map gestures', () => {
   it.each(['mouse', 'touch'])('activates a %s press exactly once', (pointerType) => {
     const { pointer, selectNode } = setup()
     pointer('pointerdown', { pointerType })
@@ -189,8 +188,8 @@ describe('sample map gestures', () => {
     },
   )
 
-  it('calls the sample action synchronously for a right-click hit only', () => {
-    const { canvas, openSampleAction, selectNode } = setup()
+  it('calls an explicit context action synchronously for a right-click hit only', () => {
+    const { canvas, contextAction, selectNode } = setup()
     function menu(button: number, clientX: number, pointerType = 'mouse') {
       const event = new PointerEvent('contextmenu', {
         cancelable: true,
@@ -206,14 +205,29 @@ describe('sample map gestures', () => {
     expect(menu(2, 49)).toBe(false)
     expect(menu(0, 50)).toBe(false)
     expect(menu(2, 50, 'touch')).toBe(false)
-    expect(openSampleAction).not.toHaveBeenCalled()
+    expect(contextAction).not.toHaveBeenCalled()
     expect(menu(2, 50)).toBe(true)
-    expect(openSampleAction).toHaveBeenCalledExactlyOnceWith(node)
+    expect(contextAction).toHaveBeenCalledExactlyOnceWith(node)
+    expect(selectNode).not.toHaveBeenCalled()
+  })
+
+  it('preserves the native menu when there is no context action', () => {
+    const canvas = document.createElement('canvas')
+    document.body.append(canvas)
+    const selectNode = vi.fn()
+    const dispose = bindAtlasInput(canvas, { hitNode: () => node, selectNode })
+    cleanup.push(() => {
+      dispose()
+      canvas.remove()
+    })
+    const event = new MouseEvent('contextmenu', { cancelable: true, button: 2 })
+    canvas.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(false)
     expect(selectNode).not.toHaveBeenCalled()
   })
 
   it('removes gesture and context listeners when disposed', () => {
-    const { canvas, pointer, selectNode, openSampleAction, dispose } = setup()
+    const { canvas, pointer, selectNode, contextAction, dispose } = setup()
     pointer('pointerdown')
     dispose()
     pointer('pointerup')
@@ -223,6 +237,6 @@ describe('sample map gestures', () => {
     canvas.dispatchEvent(event)
     expect(event.defaultPrevented).toBe(false)
     expect(selectNode).not.toHaveBeenCalled()
-    expect(openSampleAction).not.toHaveBeenCalled()
+    expect(contextAction).not.toHaveBeenCalled()
   })
 })

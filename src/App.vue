@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
-import { mountAtlasScene, type NodeAnchor } from './atlas/mountAtlasScene'
-import type { SampleNode } from './atlas/sampleGraph'
+import { createAtlasSceneModel, type AtlasSceneNode } from './atlas/createAtlasSceneModel'
+import type { NodeAnchor } from './atlas/mountAtlasScene'
+import generatedAtlas from './generated/atlas.json'
 
 const canvasHost = ref<HTMLElement | null>(null)
-const status = ref<'loading' | 'ready' | 'error'>('loading')
+const status = ref<'loading' | 'ready' | 'empty' | 'catalog-error' | 'renderer-error'>('loading')
 const lifetime = new AbortController()
-const selectedNode = shallowRef<SampleNode>()
+const model = shallowRef<ReturnType<typeof createAtlasSceneModel>>()
+const selectedNode = shallowRef<AtlasSceneNode>()
 const anchor = shallowRef<NodeAnchor | null>(null)
-const contextLabel = ref('')
 
 const labelStyle = computed(() => {
   if (!anchor.value) return {}
@@ -26,20 +27,35 @@ onMounted(async () => {
   if (!host) return
 
   try {
-    await mountAtlasScene(host, lifetime.signal, {
-      selectNode(node) {
-        selectedNode.value = node
+    model.value = createAtlasSceneModel(generatedAtlas)
+  } catch {
+    status.value = 'catalog-error'
+    return
+  }
+  if (model.value.scene.nodes.length === 0) {
+    status.value = 'empty'
+    return
+  }
+
+  try {
+    const { mountAtlasScene } = await import('./atlas/mountAtlasScene')
+    if (lifetime.signal.aborted) return
+    await mountAtlasScene(
+      host,
+      lifetime.signal,
+      {
+        selectNode(node) {
+          selectedNode.value = node
+        },
+        positionLabel(position) {
+          anchor.value = position
+        },
       },
-      positionLabel(position) {
-        anchor.value = position
-      },
-      openSampleAction(node) {
-        contextLabel.value = node.label
-      },
-    })
+      model.value.scene,
+    )
     if (!lifetime.signal.aborted) status.value = 'ready'
   } catch {
-    if (!lifetime.signal.aborted) status.value = 'error'
+    if (!lifetime.signal.aborted) status.value = 'renderer-error'
   }
 })
 
@@ -50,10 +66,12 @@ onBeforeUnmount(() => lifetime.abort())
   <main class="atlas">
     <header class="atlas-header">
       <div>
-        <h1>RepoAtlas</h1>
-        <p>50 sample repositories</p>
+        <h1>{{ model?.title ?? 'RepoAtlas' }}</h1>
+        <p v-if="model">{{ model.scene.nodes.length }} repositories</p>
       </div>
-      <p class="atlas-controls">Click or tap to select. Drag to pan. Scroll or pinch to zoom.</p>
+      <p v-if="status === 'ready'" class="atlas-controls">
+        Click or tap to select. Drag to pan. Scroll or pinch to zoom.
+      </p>
     </header>
 
     <section class="atlas-map" aria-label="Repository map">
@@ -68,12 +86,15 @@ onBeforeUnmount(() => lifetime.abort())
       >
         {{ selectedNode.label }}
       </p>
-      <p v-if="contextLabel" class="atlas-context-status" role="status">
-        Sample action: {{ contextLabel }}
-      </p>
       <p v-if="status === 'loading'" class="atlas-status" role="status">Loading the map…</p>
-      <p v-else-if="status === 'error'" class="atlas-status" role="alert">
-        The map could not start. Check that WebGL is available and reload to try again.
+      <p v-else-if="status === 'empty'" class="atlas-status" role="status">
+        The catalog has no repositories yet.
+      </p>
+      <p v-else-if="status === 'catalog-error'" class="atlas-status" role="alert">
+        The published catalog could not be loaded.
+      </p>
+      <p v-else-if="status === 'renderer-error'" class="atlas-status" role="alert">
+        The map renderer could not start. Check that WebGL is available and reload to try again.
       </p>
     </section>
   </main>
@@ -180,20 +201,6 @@ body {
 
 .atlas-node-label-below {
   --label-offset: 0.75rem;
-}
-
-.atlas-context-status {
-  position: absolute;
-  inset-inline: 0.75rem;
-  inset-block-end: 0.75rem;
-  width: fit-content;
-  max-inline-size: calc(100% - 1.5rem);
-  margin: 0;
-  padding: 0.35rem 0.6rem;
-  border-radius: 0.375rem;
-  background: #101826;
-  font-size: 0.8125rem;
-  pointer-events: none;
 }
 
 .atlas-status {
