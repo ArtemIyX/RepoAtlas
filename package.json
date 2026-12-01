@@ -20,7 +20,8 @@
     "pixi-viewport": "7.0.3",
     "pixi.js": "8.23.0",
     "vue": "^3.5.42",
-    "vue-router": "^5.3.1"
+    "vue-router": "^5.3.1",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@tsconfig/node24": "^24.0.5",

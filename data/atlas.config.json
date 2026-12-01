@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "title": "RepoAtlas starter catalog",
+  "subtitle": "Illustrative entries from the RepoAtlas frontend toolchain",
+  "theme": "dark",
+  "layout": {
+    "algorithmVersion": 1,
+    "seed": 42,
+    "nodeSpacing": 72,
+    "clusterSpacing": 160,
+    "ticks": 300
+  }
+}

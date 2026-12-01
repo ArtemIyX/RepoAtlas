@@ -50,6 +50,17 @@ From the same checkout, run `npm run build` and `npm run test:unit -- --run`.
 
 The map passed smoke checks in Chromium 159 and Microsoft Edge 158 on Windows using SwiftShader. Both browsers checked mouse selection, right-click behavior, label alignment across pan, zoom and resize at DPR 2, and cleanup after remount. Chromium also checked DPR 1, emulated tap and pinch, touch cancellation, and recovery after a second contact outside the map. The original WebGL failure and DPR cap checks still pass.
 
+### Authoring catalog examples
+
+The files in `data/` demonstrate version 1 of the authoring format. They are illustrative examples. The map prototype still uses its fixed sample graph.
+
+- `atlas.config.json` sets the version, title, theme, and layout parameters.
+- `categories.json` defines category IDs, names, colors, and display order.
+- `repositories.json` describes repositories and their category memberships. Each repository has a stable catalog ID, and its origin and starred status are separate fields.
+- `relationships.json` connects repositories by catalog ID and names the kind of relationship.
+
+Run `npm run test:unit -- --run src/domain/__tests__/schema.spec.ts` to check the examples against the TypeScript schemas. These schemas check fields and value ranges. The planned catalog validation command will check cross-file references, duplicates, and the strict GitHub URL policy.
+
 ### Type-Check, Compile and Minify for Production
 
 ```sh

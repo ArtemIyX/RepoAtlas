@@ -1,0 +1,14 @@
+[
+  {
+    "id": "frameworks",
+    "name": "Frontend frameworks",
+    "color": "#42B883",
+    "order": 10
+  },
+  {
+    "id": "tooling",
+    "name": "Development tooling",
+    "color": "#646CFF",
+    "order": 20
+  }
+]

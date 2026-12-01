@@ -1,0 +1,34 @@
+[
+  {
+    "id": "vue",
+    "owner": "vuejs",
+    "name": "core",
+    "url": "https://github.com/vuejs/core",
+    "description": "Source code for the Vue frontend framework.",
+    "purpose": "Build reactive user interfaces from components.",
+    "aliases": ["Vue.js"],
+    "tags": ["Framework", "UI"],
+    "primaryCategoryId": "frameworks",
+    "secondaryCategoryIds": [],
+    "origin": "external",
+    "starred": false,
+    "featured": false,
+    "archived": false
+  },
+  {
+    "id": "vite",
+    "owner": "vitejs",
+    "name": "vite",
+    "url": "https://github.com/vitejs/vite",
+    "description": "Source code for the Vite frontend build tool.",
+    "purpose": "Serve frontend projects during development and build production assets.",
+    "aliases": [],
+    "tags": ["Build tool", "Dev server"],
+    "primaryCategoryId": "tooling",
+    "secondaryCategoryIds": [],
+    "origin": "external",
+    "starred": false,
+    "featured": false,
+    "archived": false
+  }
+]

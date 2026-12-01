@@ -1,0 +1,9 @@
+[
+  {
+    "id": "vue-and-vite",
+    "source": "vue",
+    "target": "vite",
+    "type": "related-to",
+    "description": "RepoAtlas uses Vue for its interface and Vite to build and serve it."
+  }
+]
