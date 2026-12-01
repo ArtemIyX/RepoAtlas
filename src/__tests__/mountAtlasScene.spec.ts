@@ -37,7 +37,8 @@ vi.mock('pixi-viewport', async () => {
   const { Container } = await import('pixi.js')
   class TestViewport extends Container {
     center = { x: 200, y: 150 }
-    plugins = { removeAll() {} }
+    plugins = { removeAll() {}, remove: vi.fn<(name: string) => void>() }
+    animate = vi.fn<Viewport['animate']>(() => this as unknown as Viewport)
     setZoom = vi.fn<Viewport['setZoom']>(() => this as unknown as Viewport)
     moveCenter = vi.fn<Viewport['moveCenter']>(() => this as unknown as Viewport)
 
@@ -83,7 +84,8 @@ function node(id: string, x: number, origin: AtlasSceneNode['origin']): AtlasSce
   return { id, label: id, x, y: 150, radius: 8, color: 0xffffff, origin, starred: true }
 }
 
-async function setup() {
+async function setup(reducedMotion = false) {
+  vi.stubGlobal('matchMedia', (media: string) => ({ matches: reducedMotion, media }))
   vi.stubGlobal(
     'ResizeObserver',
     class {
@@ -128,7 +130,7 @@ async function setup() {
     )
   }
 
-  return { camera, callbacks, handle, pointer }
+  return { camera, callbacks, handle, pointer, abort }
 }
 
 describe('map discovery results', () => {
@@ -204,5 +206,80 @@ describe('map discovery results', () => {
     expect(callbacks.selectNode).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ id: 'b' }),
     )
+  })
+})
+
+describe('map focus', () => {
+  it('replaces its only animation and cancels when filters exclude the active target', async () => {
+    const { camera, handle } = await setup()
+    handle.focusNode('a')
+    expect(camera.animate).toHaveBeenLastCalledWith(
+      expect.objectContaining({ position: { x: 100, y: 150 } }),
+    )
+    expect(camera.plugins.remove).not.toHaveBeenCalled()
+
+    handle.focusNode('b')
+    expect(camera.plugins.remove).toHaveBeenCalledExactlyOnceWith('animate')
+    expect(camera.animate).toHaveBeenLastCalledWith(
+      expect.objectContaining({ position: { x: 200, y: 150 } }),
+    )
+    handle.setMatchingIds(new Set(['b', 'c']))
+    expect(camera.plugins.remove).toHaveBeenCalledTimes(1)
+    handle.setMatchingIds(new Set(['c']))
+    expect(camera.plugins.remove).toHaveBeenCalledTimes(2)
+    handle.focusNode('b')
+    expect(camera.animate).toHaveBeenCalledTimes(2)
+  })
+
+  it.each(['drag-start', 'pinch-start', 'wheel-start'])(
+    'cancels focus at %s without changing selection',
+    async (eventName) => {
+      const { camera, callbacks, handle } = await setup()
+      handle.setSelection('a')
+      handle.focusNode('a')
+      callbacks.positionLabel.mockClear()
+
+      camera.emit(eventName)
+
+      expect(camera.plugins.remove).toHaveBeenCalledExactlyOnceWith('animate')
+      expect(callbacks.positionLabel).not.toHaveBeenCalled()
+      expect(callbacks.selectNode).not.toHaveBeenCalled()
+    },
+  )
+
+  it('cancels on selection, reset, and teardown, and resets to canonical bounds', async () => {
+    const { camera, callbacks, handle, abort } = await setup()
+    handle.setSelection('a')
+    handle.focusNode('a')
+    handle.setSelection('b')
+    expect(camera.plugins.remove).toHaveBeenCalledTimes(1)
+
+    handle.focusNode('b')
+    handle.setMatchingIds(new Set(['b']))
+    const initialZoom = vi.mocked(camera.setZoom).mock.calls[0]![0]
+    handle.resetView()
+    expect(camera.plugins.remove).toHaveBeenCalledTimes(2)
+    expect(camera.moveCenter).toHaveBeenLastCalledWith({ x: 200, y: 150 })
+    expect(camera.setZoom).toHaveBeenLastCalledWith(initialZoom)
+    expect(callbacks.positionLabel).toHaveBeenLastCalledWith({
+      x: 200,
+      y: 150,
+      width: 400,
+      height: 300,
+    })
+
+    handle.focusNode('b')
+    abort.abort()
+    expect(camera.plugins.remove).toHaveBeenCalledTimes(3)
+    handle.focusNode('b')
+    expect(camera.animate).toHaveBeenCalledTimes(3)
+  })
+
+  it('uses the same viewport for immediate reduced-motion focus', async () => {
+    const { camera, handle } = await setup(true)
+    handle.focusNode('a')
+    expect(camera.animate).not.toHaveBeenCalled()
+    expect(camera.moveCenter).toHaveBeenLastCalledWith({ x: 100, y: 150 })
+    expect(camera.setZoom).toHaveBeenLastCalledWith(expect.any(Number))
   })
 })

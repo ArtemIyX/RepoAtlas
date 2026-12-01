@@ -92,7 +92,10 @@ const mountScene = vi.mocked(mountAtlasScene)
 const createModel = vi.mocked(createAtlasSceneModel)
 const setSelection = vi.fn<AtlasSceneSelection['setSelection']>()
 const setMatchingIds = vi.fn<AtlasSceneSelection['setMatchingIds']>()
-const sceneHandle = { setSelection, setMatchingIds }
+const focusNode = vi.fn<AtlasSceneSelection['focusNode']>()
+const cancelFocus = vi.fn<AtlasSceneSelection['cancelFocus']>()
+const resetView = vi.fn<AtlasSceneSelection['resetView']>()
+const sceneHandle = { setSelection, setMatchingIds, focusNode, cancelFocus, resetView }
 const { createAtlasSceneModel: createScene } = await vi.importActual<
   typeof import('../atlas/createAtlasSceneModel')
 >('../atlas/createAtlasSceneModel')
@@ -105,6 +108,8 @@ describe('RepoAtlas', () => {
     createModel.mockReturnValue(createScene(fixture))
     setSelection.mockReset()
     setMatchingIds.mockReset()
+    focusNode.mockReset()
+    resetView.mockReset()
   })
 
   it('passes the generated catalog to the runtime model', async () => {
@@ -345,8 +350,10 @@ describe('RepoAtlas', () => {
       await flushPromises()
       if (unmount) {
         expect(setSelection).not.toHaveBeenCalled()
+        expect(focusNode).not.toHaveBeenCalled()
       } else {
         expect(setSelection).toHaveBeenCalledExactlyOnceWith('vite')
+        expect(focusNode).toHaveBeenCalledExactlyOnceWith('vite')
         wrapper.unmount()
       }
     },
@@ -362,16 +369,34 @@ describe('RepoAtlas', () => {
 
     const wrapper = mount(App)
     await flushPromises()
+    await wrapper.get('[data-repository-id="vue"]').trigger('click')
     await wrapper.get('#atlas-search').setValue('https://github.com/vitejs/vite')
     expect(setMatchingIds).not.toHaveBeenCalled()
 
     finish(sceneHandle)
     await flushPromises()
     expect(setMatchingIds).toHaveBeenCalledExactlyOnceWith(new Set(['vite']))
+    expect(focusNode).not.toHaveBeenCalled()
+    expect(wrapper.get('.atlas-repository-summary h2').text()).toBe('vuejs/core')
 
     await wrapper.get('#atlas-search').setValue('https://github.com/vuejs/core')
     expect(setMatchingIds).toHaveBeenLastCalledWith(new Set(['vue']))
     expect(wrapper.find('[data-repository-id="vite"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('focuses map selections from the result list and resets the view without changing selection', async () => {
+    const wrapper = mount(App)
+    await flushPromises()
+
+    await wrapper.get('[data-repository-id="vite"]').trigger('click')
+    expect(focusNode).toHaveBeenCalledExactlyOnceWith('vite')
+
+    const reset = wrapper.findAll('button').find((button) => button.text() === 'Reset map view')
+    if (!reset) throw new Error('Missing map reset control')
+    await reset.trigger('click')
+    expect(resetView).toHaveBeenCalledOnce()
+    expect(wrapper.get('.atlas-repository-summary h2').text()).toBe('vitejs/vite')
     wrapper.unmount()
   })
 

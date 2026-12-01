@@ -22,6 +22,7 @@ const selectedHeading = ref<HTMLElement | null>(null)
 const query = ref('')
 const filters = shallowRef(defaultDiscoveryFilters)
 let sceneSelection: AtlasSceneSelection | undefined
+let pendingFocusId: string | undefined
 
 const search = computed(() => {
   const catalog = model.value
@@ -62,6 +63,7 @@ const mapSelectedId = computed(() => {
 watch(
   mapSelectedId,
   (id) => {
+    if (pendingFocusId !== id) pendingFocusId = undefined
     anchor.value = null
     sceneSelection?.setSelection(id)
   },
@@ -69,7 +71,10 @@ watch(
 )
 
 async function selectFromList(id: string, focusDetails: boolean) {
+  if (!results.value?.matchingIds.has(id)) return
   selectedRepositoryId.value = id
+  if (sceneSelection) sceneSelection.focusNode(id)
+  else if (status.value === 'loading') pendingFocusId = id
   if (focusDetails) {
     await nextTick()
     selectedHeading.value?.focus()
@@ -151,9 +156,14 @@ onMounted(async () => {
     sceneSelection = selection
     if (results.value) sceneSelection.setMatchingIds(results.value.matchingIds)
     sceneSelection.setSelection(mapSelectedId.value)
+    if (pendingFocusId && pendingFocusId === mapSelectedId.value) {
+      sceneSelection.focusNode(pendingFocusId)
+    }
     status.value = 'ready'
   } catch {
     if (!lifetime.signal.aborted) status.value = 'renderer-error'
+  } finally {
+    pendingFocusId = undefined
   }
 })
 
@@ -167,9 +177,12 @@ onBeforeUnmount(() => lifetime.abort())
         <h1>{{ model?.title ?? 'RepoAtlas' }}</h1>
         <p v-if="model">{{ model.scene.nodes.length }} repositories</p>
       </div>
-      <p v-if="status === 'ready'" class="atlas-controls">
-        Click or tap to select. Drag to pan. Scroll or pinch to zoom.
-      </p>
+      <div v-if="status === 'ready'" class="atlas-controls">
+        <p>Click or tap to select. Drag to pan. Scroll or pinch to zoom.</p>
+        <button type="button" class="atlas-action" @click="sceneSelection?.resetView()">
+          Reset map view
+        </button>
+      </div>
     </header>
 
     <div class="atlas-layout" :class="{ 'atlas-layout--details': model?.scene.nodes.length }">
@@ -273,6 +286,13 @@ body {
   gap: 0.75rem 2rem;
 }
 
+.atlas-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+}
+
 .atlas-header h1,
 .atlas-header p {
   margin: 0;
@@ -374,6 +394,11 @@ body {
 }
 
 @media (min-width: 58rem) {
+  .atlas {
+    block-size: max(100dvh, 27rem);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
   .atlas-layout--details {
     grid-template-columns: minmax(0, 1fr) minmax(18rem, min(34%, 24rem));
     grid-template-rows: minmax(19rem, 1fr);
@@ -385,8 +410,11 @@ body {
   }
 
   .atlas-details {
+    box-sizing: border-box;
     grid-column: 2;
     grid-row: 1;
+    max-block-size: 100%;
+    overflow: auto;
   }
 }
 

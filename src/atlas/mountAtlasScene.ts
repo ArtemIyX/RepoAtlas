@@ -19,6 +19,9 @@ interface AtlasSceneCallbacks {
 export interface AtlasSceneSelection {
   setSelection(id: string | undefined): void
   setMatchingIds(ids: ReadonlySet<string>): void
+  focusNode(id: string): void
+  cancelFocus(): void
+  resetView(): void
 }
 
 const excludedAlpha = 0.18
@@ -169,19 +172,66 @@ export async function mountAtlasScene(
     }
     let hasNavigated = false
     let fitting = false
-    const markNavigated = () => {
+    const markNavigated = ({ type }: { type: string }) => {
       if (!fitting) hasNavigated = true
+      if (type === 'drag' || type === 'wheel' || type === 'pinch') cancelFocus()
     }
     camera.on('moved', markNavigated)
     camera.on('zoomed', markNavigated)
 
     let selectedNode: AtlasSceneNode | undefined
     let matchingIds: ReadonlySet<string> = new Set(nodesById.keys())
+    let focusTarget: string | undefined
+    const motionPreference = window.matchMedia?.('(prefers-reduced-motion: reduce)')
+
+    function cancelFocus() {
+      if (focusTarget === undefined) return
+      focusTarget = undefined
+      camera.plugins.remove('animate')
+    }
+
+    function focusNode(id: string) {
+      if (signal.aborted) return
+      cancelFocus()
+      const node = nodesById.get(id)
+      if (!node || !matchingIds.has(id)) return
+
+      const { fitScale, maxScale } = getAtlasFraming(
+        scene.bounds,
+        app.screen.width,
+        app.screen.height,
+      )
+      const scale = Math.min(maxScale, Math.max(camera.scale.x, fitScale * 1.8, 14 / node.radius))
+      const position = { x: node.x, y: node.y }
+      hasNavigated = true
+      if (motionPreference?.matches) {
+        camera.setZoom(scale).moveCenter(position)
+        camera.hitArea = camera.getVisibleBounds()
+        updateSelectedPosition()
+        return
+      }
+
+      const center = camera.center
+      const travel = Math.hypot(center.x - node.x, center.y - node.y) * camera.scale.x
+      focusTarget = id
+      camera.animate({
+        position,
+        scale,
+        time: Math.min(750, 450 + travel * 0.4),
+        ease: 'easeInOutCubic',
+      })
+    }
+
+    function finishFocus() {
+      focusTarget = undefined
+      updateSelectedPosition()
+    }
 
     function setMatchingIds(ids: ReadonlySet<string>) {
       if (signal.aborted || ids === matchingIds) return
       const previous = matchingIds
       matchingIds = ids
+      if (focusTarget !== undefined && !ids.has(focusTarget)) cancelFocus()
       let changed = false
       let allMatch = true
       for (const [id, sprite] of sprites) {
@@ -270,6 +320,7 @@ export async function mountAtlasScene(
           height !== app.screen.height ||
           resolution !== app.renderer.resolution
         ) {
+          cancelFocus()
           app.renderer.resize(width, height, resolution)
           camera.resize(width, height)
         }
@@ -281,6 +332,13 @@ export async function mountAtlasScene(
       }
       updateSelectedPosition()
     }
+    function resetView() {
+      if (signal.aborted) return
+      cancelFocus()
+      hasNavigated = false
+      layout()
+    }
+
     resize = layout
     layout()
 
@@ -292,6 +350,7 @@ export async function mountAtlasScene(
     host.append(app.canvas)
     function setSelection(id: string | undefined) {
       if (signal.aborted) return
+      if (id !== focusTarget) cancelFocus()
       selectedNode = id === undefined ? undefined : nodesById.get(id)
       updateSelectionLabel()
     }
@@ -299,14 +358,19 @@ export async function mountAtlasScene(
     const disposeInput = bindAtlasInput(app.canvas, {
       hitNode,
       selectNode(node) {
+        cancelFocus()
         callbacks.selectNode(node)
         setSelection(node.id)
       },
     })
     camera.on('moved', updateSelectedPosition)
+    camera.on('drag-start', cancelFocus)
+    camera.on('pinch-start', cancelFocus)
+    camera.on('wheel-start', cancelFocus)
+    camera.on('animate-end', finishFocus)
     disposeInteractions = () => {
+      cancelFocus()
       disposeInput()
-      camera.off('moved', updateSelectedPosition)
     }
     app.render()
     app.start()
@@ -315,7 +379,7 @@ export async function mountAtlasScene(
     observer.observe(host)
     window.addEventListener('resize', layout)
     signal.addEventListener('abort', dispose, { once: true })
-    return { setSelection, setMatchingIds }
+    return { setSelection, setMatchingIds, focusNode, cancelFocus, resetView }
   } catch (error) {
     dispose()
     throw error
