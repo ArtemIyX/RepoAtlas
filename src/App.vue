@@ -108,6 +108,10 @@ function closeRepository() {
   navigation?.close()
 }
 
+function repositoryHref(id: string) {
+  return navigation?.shareUrl(id) ?? ''
+}
+
 function selectFromList(id: string, opener: HTMLElement) {
   if (results.value?.matchingIds.has(id)) openRepository(id, opener)
 }
@@ -288,6 +292,8 @@ onBeforeUnmount(() => {
       :details="selectedDetails"
       :outside-results="mapSelectedId === undefined"
       :can-focus="status === 'ready'"
+      :repository-href="repositoryHref"
+      @select="openRepository"
       @close="closeRepository()"
       @reveal="revealSelectedRepository"
       @focus="focusRepositoryOnMap"

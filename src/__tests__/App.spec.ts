@@ -1,5 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../App.vue'
 import generatedAtlas from '../generated/atlas.json'
 import { createAtlasSceneModel } from '../atlas/createAtlasSceneModel'
@@ -139,6 +139,8 @@ afterAll(() => {
     else Reflect.deleteProperty(dialogPrototype, name)
   }
 })
+
+afterEach(() => vi.unstubAllGlobals())
 
 describe('RepoAtlas', () => {
   beforeEach(() => {
@@ -331,7 +333,7 @@ describe('RepoAtlas', () => {
     expect(wrapper.find('[data-repository-id="vue"]').exists()).toBe(false)
     expect(wrapper.get('dialog[open] h2').text()).toBe('vuejs/core')
     expect(wrapper.get('dialog[open]').text()).toContain('outside the current results')
-    expect(wrapper.find('dialog .repository-dialog__actions button').exists()).toBe(false)
+    expect(wrapper.get('dialog .repository-dialog__actions').text()).not.toContain('Focus in map')
     expect(setSelection).toHaveBeenLastCalledWith(undefined)
 
     const reveal = wrapper.findAll('button').find((button) => button.text() === 'Show in results')
@@ -527,6 +529,68 @@ describe('RepoAtlas', () => {
     expect(wrapper.get('dialog[open] h2').text()).toBe('vitejs/vite')
     expect(wrapper.find('.atlas-link-error').exists()).toBe(false)
     expect(window.location.hash).toBe('#repo/vite')
+    wrapper.unmount()
+  })
+
+  it('follows a related repository in the same dialog without changing filters', async () => {
+    const wrapper = mount(App)
+    await flushPromises()
+    await wrapper.get('#atlas-search').setValue('https://github.com/vuejs/core')
+    await wrapper.get('[data-repository-id="vue"]').trigger('click')
+    const original = wrapper.get('dialog').element
+    const relation = wrapper.get('dialog .repository-dialog__relationships a')
+    expect(new URL(relation.attributes('href') ?? '').hash).toBe('#repo/vite')
+
+    await relation.trigger('click')
+    expect(wrapper.get('dialog').element).toBe(original)
+    expect(wrapper.get('dialog[open] h2').text()).toBe('vitejs/vite')
+    expect(window.location.hash).toBe('#repo/vite')
+    expect(wrapper.get<HTMLInputElement>('#atlas-search').element.value).toBe(
+      'https://github.com/vuejs/core',
+    )
+    expect(wrapper.get('dialog').text()).toContain('outside the current results')
+    expect(focusNode).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('copies the current links and exposes a selectable URL when the clipboard is unavailable', async () => {
+    window.history.replaceState(null, '', '/RepoAtlas/#repo/vue')
+    const wrapper = mount(App, { attachTo: document.body })
+    await flushPromises()
+    const writeText = vi.fn<(url: string) => Promise<void>>().mockResolvedValue(undefined)
+    vi.stubGlobal('navigator', { clipboard: { writeText } })
+    const button = (label: string) => {
+      const match = wrapper.findAll('dialog button').find((control) => control.text() === label)
+      if (!match) throw new Error('Missing copy button ' + label)
+      return match
+    }
+
+    await button('Copy atlas link').trigger('click')
+    expect(writeText).toHaveBeenLastCalledWith(window.location.origin + '/RepoAtlas/#repo/vue')
+    expect(wrapper.get('.repository-dialog__copy-status').text()).toBe('Atlas link copied.')
+
+    vi.stubGlobal('navigator', {})
+    await button('Copy GitHub URL').trigger('click')
+    await flushPromises()
+    const field = wrapper.get<HTMLInputElement>('input[aria-label="URL to copy"]').element
+    expect(field.value).toBe('https://github.com/vuejs/core')
+    expect(document.activeElement).toBe(field)
+    expect(field.selectionEnd).toBe(field.value.length)
+
+    let reject!: () => void
+    writeText.mockReturnValueOnce(
+      new Promise((_, fail) => {
+        reject = () => fail(new Error('Clipboard rejected'))
+      }),
+    )
+    vi.stubGlobal('navigator', { clipboard: { writeText } })
+    await button('Copy atlas link').trigger('click')
+    await wrapper.get('.repository-dialog__relationships a').trigger('click')
+    reject()
+    await flushPromises()
+    expect(wrapper.get('dialog[open] h2').text()).toBe('vitejs/vite')
+    expect(wrapper.find('input[aria-label="URL to copy"]').exists()).toBe(false)
+    expect(wrapper.get('.repository-dialog__copy-status').text()).toBe('')
     wrapper.unmount()
   })
 

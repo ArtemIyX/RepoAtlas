@@ -1,18 +1,57 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { RepositoryDetails } from '../domain/repositoryDetails'
 
 const props = defineProps<{
   details: RepositoryDetails
   outsideResults: boolean
   canFocus: boolean
+  repositoryHref: (id: string) => string
 }>()
-const emit = defineEmits<{ close: []; reveal: []; focus: [] }>()
+const emit = defineEmits<{ close: []; reveal: []; focus: []; select: [id: string] }>()
 const dialog = ref<HTMLDialogElement | null>(null)
 const heading = ref<HTMLHeadingElement | null>(null)
 const repository = computed(() => props.details.repository)
 const provenance = { owned: 'Owned', fork: 'Fork', external: 'External' } as const
 const stars = new Intl.NumberFormat()
+const manualCopyInput = ref<HTMLInputElement | null>(null)
+const copyFeedback = ref<{ message: string; url?: string }>()
+let copyVersion = 0
+
+function followRepository(event: MouseEvent, id: string) {
+  if (
+    event.defaultPrevented ||
+    event.button !== 0 ||
+    event.altKey ||
+    event.ctrlKey ||
+    event.metaKey ||
+    event.shiftKey
+  ) {
+    return
+  }
+  event.preventDefault()
+  emit('select', id)
+}
+
+async function copyUrl(label: string, url: string) {
+  const version = ++copyVersion
+  copyFeedback.value = undefined
+  try {
+    if (navigator.clipboard) {
+      await navigator.clipboard.writeText(url)
+      if (version === copyVersion) copyFeedback.value = { message: label + ' copied.' }
+      return
+    }
+  } catch {
+    // The browser can deny clipboard access even when the API is present.
+  }
+  if (version !== copyVersion) return
+  copyFeedback.value = { message: 'Clipboard unavailable. Copy the URL below.', url }
+  await nextTick()
+  if (version !== copyVersion) return
+  manualCopyInput.value?.focus()
+  manualCopyInput.value?.select()
+}
 
 function focusHeading() {
   if (dialog.value) dialog.value.scrollTop = 0
@@ -24,9 +63,18 @@ onMounted(() => {
   focusHeading()
 })
 
+watch(
+  () => repository.value.id,
+  () => {
+    copyVersion++
+    copyFeedback.value = undefined
+  },
+  { flush: 'sync' },
+)
 watch(() => repository.value.id, focusHeading, { flush: 'post' })
 
 onBeforeUnmount(() => {
+  copyVersion++
   if (dialog.value?.open) dialog.value.close()
 })
 
@@ -58,11 +106,25 @@ defineExpose({ focusHeading })
     </div>
 
     <div class="repository-dialog__actions">
-      <a :href="repository.url">Open on GitHub</a>
+      <a :href="repository.url" target="_blank" rel="noopener noreferrer">Open on GitHub</a>
       <button v-if="canFocus && !outsideResults" type="button" @click="emit('focus')">
         Focus in map
       </button>
+      <button type="button" @click="copyUrl('GitHub URL', repository.url)">Copy GitHub URL</button>
+      <button type="button" @click="copyUrl('Atlas link', repositoryHref(repository.id))">
+        Copy atlas link
+      </button>
     </div>
+    <p class="repository-dialog__copy-status" role="status">{{ copyFeedback?.message }}</p>
+    <input
+      v-if="copyFeedback?.url"
+      ref="manualCopyInput"
+      class="repository-dialog__copy-url"
+      type="text"
+      :value="copyFeedback.url"
+      aria-label="URL to copy"
+      readonly
+    />
 
     <dl class="repository-dialog__metadata">
       <dt>Provenance</dt>
@@ -118,8 +180,13 @@ defineExpose({ focusHeading })
       <h3>Related repositories</h3>
       <ul class="repository-dialog__relationships">
         <li v-for="relation in details.relationships" :key="relation.id">
-          <span>{{ relation.label }}</span>
-          <strong>{{ relation.repository.owner }}/{{ relation.repository.name }}</strong>
+          <a
+            :href="repositoryHref(relation.repository.id)"
+            @click="followRepository($event, relation.repository.id)"
+          >
+            <span>{{ relation.label }}</span>
+            <strong>{{ relation.repository.owner }}/{{ relation.repository.name }}</strong>
+          </a>
           <p v-if="relation.description">{{ relation.description }}</p>
         </li>
       </ul>
@@ -227,9 +294,25 @@ html:has(.repository-dialog[open]) {
   border-color: var(--atlas-focus);
 }
 
-.repository-dialog :is(button, a, [tabindex]):focus-visible {
+.repository-dialog :is(button, a, input, [tabindex]):focus-visible {
   outline: 2px solid var(--atlas-focus);
   outline-offset: 3px;
+}
+
+.repository-dialog p.repository-dialog__copy-status:empty {
+  margin: 0;
+}
+
+.repository-dialog__copy-url {
+  box-sizing: border-box;
+  inline-size: 100%;
+  margin-block-start: 0.5rem;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid var(--atlas-control-border);
+  border-radius: 0.375rem;
+  color: inherit;
+  background: var(--atlas-selected);
+  font: inherit;
 }
 
 .repository-dialog__notice {
@@ -277,6 +360,15 @@ html:has(.repository-dialog[open]) {
   padding: 0.65rem 0.75rem;
   border: 1px solid var(--atlas-border);
   border-radius: 0.375rem;
+}
+
+.repository-dialog__relationships a {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-block-size: 2rem;
+  color: var(--atlas-focus);
+  text-underline-offset: 0.2em;
 }
 
 .repository-dialog__relationships strong {
