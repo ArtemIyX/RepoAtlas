@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import type { NodeActivationOrigin } from '../atlas/mountAtlasScene'
 import type { RepositoryDetails } from '../domain/repositoryDetails'
+import { createRepositoryDialogMotion } from './repositoryDialogMotion'
 
 const visibleRelationCount = 4
 const props = defineProps<{
@@ -9,11 +11,16 @@ const props = defineProps<{
   canFocus: boolean
   repositoryHref: (id: string) => string
   accent?: string
+  origin?: NodeActivationOrigin
 }>()
 const emit = defineEmits<{ close: []; reveal: []; focus: []; select: [id: string] }>()
 const dialog = ref<HTMLDialogElement | null>(null)
 const heading = ref<HTMLHeadingElement | null>(null)
+const panel = ref<HTMLElement | null>(null)
+const starGlyph = ref<HTMLElement | null>(null)
+const flightHalo = ref<HTMLElement | null>(null)
 const scrollBody = ref<HTMLElement | null>(null)
+let motion: ReturnType<typeof createRepositoryDialogMotion> | undefined
 const repository = computed(() => props.details.repository)
 const provenance = { owned: 'Owned', fork: 'Fork', external: 'External' } as const
 const stars = new Intl.NumberFormat()
@@ -101,6 +108,8 @@ function focusHeading() {
 onMounted(() => {
   dialog.value?.showModal()
   focusHeading()
+  motion = createRepositoryDialogMotion(window)
+  motion.open(panel.value, starGlyph.value, flightHalo.value, props.origin)
 })
 
 watch(
@@ -112,9 +121,17 @@ watch(
   },
   { flush: 'sync' },
 )
-watch(() => repository.value.id, focusHeading, { flush: 'post' })
+watch(
+  () => repository.value.id,
+  () => {
+    focusHeading()
+    motion?.update(scrollBody.value)
+  },
+  { flush: 'post' },
+)
 
 onBeforeUnmount(() => {
+  motion?.dispose()
   resetCopyFeedback()
   if (dialog.value?.open) dialog.value.close()
 })
@@ -130,7 +147,7 @@ defineExpose({ focusHeading })
     aria-labelledby="atlas-repository-title"
     @cancel.prevent="emit('close')"
   >
-    <div class="repository-dialog__panel">
+    <div ref="panel" class="repository-dialog__panel">
       <header class="repository-dialog__header">
         <span
           ref="starGlyph"
@@ -296,6 +313,7 @@ defineExpose({ focusHeading })
         </details>
       </div>
     </div>
+    <span ref="flightHalo" class="repository-dialog__flight" aria-hidden="true"></span>
   </dialog>
 </template>
 
@@ -327,6 +345,24 @@ html:has(.repository-dialog[open]) {
   background: transparent;
   color: var(--dialog-text);
   color-scheme: dark;
+}
+
+.repository-dialog__flight {
+  position: fixed;
+  inset: 0 auto auto 0;
+  z-index: 1;
+  inline-size: 40px;
+  block-size: 40px;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    #f5ffff 0 8%,
+    var(--dialog-accent) 15%,
+    color-mix(in srgb, var(--dialog-accent) 52%, transparent) 27%,
+    transparent 66%
+  );
+  opacity: 0;
+  pointer-events: none;
 }
 
 .repository-dialog::backdrop {

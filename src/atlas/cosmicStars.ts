@@ -115,6 +115,8 @@ export function createCosmicStars(
   let candidateId: string | undefined
   let settledTime = 0
   let pulseElapsed = Number.POSITIVE_INFINITY
+  let fadingSelection: string | undefined
+  let fadeElapsed = 0
   let animatedLastFrame = false
   const nearby = new Map<string, number>()
   const reacting = new Set<StarVisual>()
@@ -129,7 +131,8 @@ export function createCosmicStars(
   }
 
   function updateOutline() {
-    targetOutline(selectionRing, selectedId, 1.23)
+    targetOutline(selectionRing, selectedId ?? fadingSelection, 1.23)
+    selectionRing.alpha = selectedId ? 1 : Math.max(0, 1 - fadeElapsed / 120)
     targetOutline(searchRing, candidateId === selectedId ? undefined : candidateId, 1.23)
     const hoverCovered = hoveredId === selectedId || hoveredId === candidateId
     targetOutline(pointerRing, hoverCovered ? undefined : hoveredId, 1.27)
@@ -145,7 +148,14 @@ export function createCosmicStars(
 
   function setSelected(id: string | undefined) {
     if (selectedId !== id) pulseElapsed = 0
+    if (id) fadingSelection = undefined
     selectedId = id
+    updateOutline()
+  }
+
+  function fadeSelection(id: string) {
+    fadingSelection = id
+    fadeElapsed = 0
     updateOutline()
   }
 
@@ -214,11 +224,25 @@ export function createCosmicStars(
       if (settled) reacting.delete(visual)
     }
 
+    if (fadingSelection) {
+      fadeElapsed += animated ? delta : 120
+      if (fadeElapsed >= 120) fadingSelection = undefined
+      updateOutline()
+    }
     pulseElapsed = animated ? pulseElapsed + delta : Number.POSITIVE_INFINITY
     const progress = pulseElapsed / 245
     targetOutline(pulse, progress < 1 ? selectedId : undefined, 1.2 + progress * 0.86)
     pulse.alpha = progress < 1 ? 0.78 * (1 - progress) : 0
   }
 
-  return { emphasisLayer, setMatch, setSelected, setCandidate, setHover, setNearby, draw }
+  return {
+    emphasisLayer,
+    setMatch,
+    setSelected,
+    fadeSelection,
+    setCandidate,
+    setHover,
+    setNearby,
+    draw,
+  }
 }

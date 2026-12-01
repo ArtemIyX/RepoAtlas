@@ -1,7 +1,12 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { createAtlasSceneModel } from './atlas/createAtlasSceneModel'
-import type { AtlasSceneSelection, NodeAnchor, NodeHoverTarget } from './atlas/mountAtlasScene'
+import type {
+  AtlasSceneSelection,
+  NodeActivationOrigin,
+  NodeAnchor,
+  NodeHoverTarget,
+} from './atlas/mountAtlasScene'
 import CosmicSearch from './components/CosmicSearch.vue'
 import NebulaSky from './components/NebulaSky.vue'
 import RepositoryDetailsDialog from './components/RepositoryDetailsDialog.vue'
@@ -27,6 +32,7 @@ const focusedRepositoryId = ref<string>()
 const anchor = shallowRef<NodeAnchor | null>(null)
 const discoveryPanel = ref<InstanceType<typeof RepositoryDiscovery> | null>(null)
 const detailsDialog = ref<InstanceType<typeof RepositoryDetailsDialog> | null>(null)
+const dialogOrigin = shallowRef<NodeActivationOrigin>()
 const query = ref('')
 const filters = shallowRef(defaultDiscoveryFilters)
 const linkError = ref('')
@@ -44,6 +50,7 @@ let pointerOnCard = false
 let sceneSelection: AtlasSceneSelection | undefined
 let navigation: ReturnType<typeof startRepositoryNavigation> | undefined
 let detailsOpener: HTMLElement | undefined
+let pendingOrigin: { repositoryId: string; point: NodeActivationOrigin } | undefined
 
 const search = computed(() => {
   const catalog = model.value
@@ -258,6 +265,10 @@ const selectedDetails = computed(() => {
   const catalog = model.value?.catalog
   return id && catalog ? getRepositoryDetails(catalog, id) : undefined
 })
+const dialogAccent = computed(() => {
+  const categoryId = selectedDetails.value?.repository.primaryCategoryId
+  return categoryId ? model.value?.catalog.getCategory(categoryId)?.color : undefined
+})
 
 const mapSelectedId = computed(() => {
   const id = selectedRepositoryId.value ?? focusedRepositoryId.value
@@ -276,15 +287,28 @@ watch(
   { flush: 'sync' },
 )
 
-function openRepository(id: string, opener?: HTMLElement) {
-  if (!model.value?.catalog.getRepository(id)) return
+function openRepository(id: string, opener?: HTMLElement, origin?: NodeActivationOrigin) {
+  if (!navigation || !model.value?.catalog.getRepository(id)) return
   if (!selectedRepositoryId.value) detailsOpener = opener
-  navigation?.open(id)
+
+  // The route owner applies in-app navigation synchronously. An origin belongs only to that request.
+  pendingOrigin = origin ? { repositoryId: id, point: origin } : undefined
+  try {
+    navigation.open(id)
+  } finally {
+    pendingOrigin = undefined
+  }
 }
 
 function applyLocation(location: RepositoryLocation) {
+  const origin = pendingOrigin
+  pendingOrigin = undefined
+  dialogOrigin.value = undefined
   linkError.value = ''
   if (location.kind === 'repository' && model.value?.catalog.getRepository(location.id)) {
+    if (!selectedRepositoryId.value && origin?.repositoryId === location.id) {
+      dialogOrigin.value = origin.point
+    }
     sceneSelection?.setInputEnabled(false)
     selectedRepositoryId.value = location.id
     focusedRepositoryId.value = undefined
@@ -410,9 +434,9 @@ onMounted(async () => {
       host,
       lifetime.signal,
       {
-        selectNode(node) {
+        selectNode(node, origin) {
           if (!selectedRepositoryId.value && results.value?.matchingIds.has(node.id)) {
-            openRepository(node.id)
+            openRepository(node.id, undefined, origin)
           }
         },
         focusCategory() {
@@ -574,6 +598,8 @@ onBeforeUnmount(() => {
       v-if="selectedDetails"
       ref="detailsDialog"
       :details="selectedDetails"
+      :accent="dialogAccent"
+      :origin="dialogOrigin"
       :outside-results="mapSelectedId === undefined"
       :can-focus="status === 'ready'"
       :repository-href="repositoryHref"

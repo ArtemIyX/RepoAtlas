@@ -2,7 +2,12 @@ import { EventBoundary, FederatedPointerEvent, Graphics, Point, Sprite, type Tic
 import { Viewport } from 'pixi-viewport'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AtlasSceneData, AtlasSceneNode } from '../atlas/createAtlasSceneModel'
-import { mountAtlasScene, type NodeAnchor, type NodeHoverTarget } from '../atlas/mountAtlasScene'
+import {
+  mountAtlasScene,
+  type NodeActivationOrigin,
+  type NodeAnchor,
+  type NodeHoverTarget,
+} from '../atlas/mountAtlasScene'
 
 const { captureCamera, captureTick } = vi.hoisted(() => ({
   captureCamera: vi.fn<(camera: Viewport) => void>(),
@@ -134,7 +139,7 @@ async function setup(reducedMotion = false, touchOnly = false) {
     host.remove()
   })
   const callbacks = {
-    selectNode: vi.fn<(node: AtlasSceneNode) => void>(),
+    selectNode: vi.fn<(node: AtlasSceneNode, origin?: NodeActivationOrigin) => void>(),
     positionLabel: vi.fn<(anchor: NodeAnchor | null) => void>(),
     hoverNode: vi.fn<(target: NodeHoverTarget | null, immediate?: boolean) => void>(),
     focusCategory: vi.fn<(id: string) => void>(),
@@ -143,12 +148,18 @@ async function setup(reducedMotion = false, touchOnly = false) {
   const camera = captureCamera.mock.calls[0]![0]
   const canvas = host.querySelector('canvas')!
 
-  function pointer(type: string, clientX: number, pointerType = 'mouse', pointerId = 1) {
+  function pointer(
+    type: string,
+    clientX: number,
+    pointerType = 'mouse',
+    pointerId = 1,
+    clientY = 150,
+  ) {
     canvas.dispatchEvent(
       new PointerEvent(type, {
         bubbles: true,
         clientX,
-        clientY: 150,
+        clientY,
         pointerId,
         pointerType,
         isPrimary: pointerId === 1,
@@ -160,15 +171,36 @@ async function setup(reducedMotion = false, touchOnly = false) {
     captureTick.mock.calls[0]?.[0]({ deltaMS } as Ticker)
   }
 
-  return { camera, callbacks, handle, pointer, abort, motionPreference, tick }
+  return { camera, callbacks, handle, pointer, canvas, abort, motionPreference, tick }
 }
+
+describe('repository activation origin', () => {
+  it('projects the star on release in viewport coordinates with a CSS-pixel radius', async () => {
+    const { callbacks, pointer, canvas } = await setup()
+    const bounds = vi.spyOn(canvas, 'getBoundingClientRect')
+    bounds.mockReturnValue(new DOMRect(24, 20, 320, 320))
+    pointer('pointerdown', 189, 'mouse', 1, 180)
+
+    bounds.mockReturnValue(new DOMRect(30, 20, 320, 320))
+    pointer('pointerup', 189, 'mouse', 1, 180)
+
+    expect(callbacks.selectNode).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ id: 'b' }),
+      { x: 190, y: 180, radius: 6.4 },
+    )
+  })
+})
 
 describe('category focus', () => {
   it('gives stars priority and only activates overview regions without a drag or pinch', async () => {
     const { camera, callbacks, pointer } = await setup()
     pointer('pointerdown', 200)
     pointer('pointerup', 200)
-    expect(callbacks.selectNode).toHaveBeenCalledWith(expect.objectContaining({ id: 'b' }))
+    expect(callbacks.selectNode).toHaveBeenCalledWith(expect.objectContaining({ id: 'b' }), {
+      x: 200,
+      y: 150,
+      radius: 8,
+    })
     expect(callbacks.focusCategory).not.toHaveBeenCalled()
 
     pointer('pointerdown', 146)
@@ -260,6 +292,7 @@ describe('map input suspension', () => {
     pointer('pointerup', 200)
     expect(callbacks.selectNode).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ id: 'b' }),
+      { x: 200, y: 150, radius: 8 },
     )
     handle.focusNode('b')
     expect(camera.animate).toHaveBeenCalledTimes(2)
@@ -338,6 +371,7 @@ describe('map discovery results', () => {
     pointer('pointerup', 200)
     expect(callbacks.selectNode).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ id: 'b' }),
+      { x: 200, y: 150, radius: 8 },
     )
   })
 })
@@ -405,7 +439,11 @@ describe('cosmic star presentation', () => {
     expect(callbacks.hoverNode).toHaveBeenLastCalledWith(null, true)
     pointer('pointerdown', 200, 'touch')
     pointer('pointerup', 200, 'touch')
-    expect(callbacks.selectNode).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'b' }))
+    expect(callbacks.selectNode).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'b' }), {
+      x: 200,
+      y: 150,
+      radius: 8,
+    })
   })
 
   it('distinguishes search and selection rings and projects a cue for an offscreen candidate', async () => {

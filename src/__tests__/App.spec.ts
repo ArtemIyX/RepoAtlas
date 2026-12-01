@@ -2,6 +2,7 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../App.vue'
 import NebulaSky from '../components/NebulaSky.vue'
+import RepositoryDetailsDialog from '../components/RepositoryDetailsDialog.vue'
 import generatedAtlas from '../generated/atlas.json'
 import { createAtlasSceneModel } from '../atlas/createAtlasSceneModel'
 import { mountAtlasScene, type AtlasSceneSelection } from '../atlas/mountAtlasScene'
@@ -720,6 +721,28 @@ describe('RepoAtlas', () => {
     expect(window.location.pathname).toBe('/RepoAtlas/')
     expect(window.location.hash).toBe('')
     expect(window.history.length).toBe(historyLength)
+    wrapper.unmount()
+  })
+
+  it('consumes a star click origin once without reusing it for the next history route', async () => {
+    const wrapper = mount(App)
+    await flushPromises()
+    const call = mountScene.mock.lastCall
+    const node = call?.[3].nodes.find(({ id }) => id === 'vue')
+    if (!call || !node) throw new Error('Missing Vue node callback')
+    const origin = { x: 120, y: 84, radius: 8 }
+
+    call[2].selectNode(node, origin)
+    await wrapper.vm.$nextTick()
+    const details = wrapper.getComponent(RepositoryDetailsDialog)
+    expect(details.props('origin')).toEqual(origin)
+    expect(details.props('accent')).toMatch(/^#[0-9a-f]{6}$/i)
+
+    window.history.pushState(null, '', '#repo/vite')
+    window.dispatchEvent(new PopStateEvent('popstate'))
+    await wrapper.vm.$nextTick()
+    expect(details.props('details').repository.id).toBe('vite')
+    expect(details.props('origin')).toBeUndefined()
     wrapper.unmount()
   })
 
