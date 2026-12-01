@@ -227,6 +227,10 @@ export async function mountAtlasScene(
       updateSelectedPosition()
     }
 
+    function handleMotionPreferenceChange() {
+      if (motionPreference?.matches && focusTarget !== undefined) focusNode(focusTarget)
+    }
+
     function setMatchingIds(ids: ReadonlySet<string>) {
       if (signal.aborted || ids === matchingIds) return
       const previous = matchingIds
@@ -368,7 +372,9 @@ export async function mountAtlasScene(
     camera.on('pinch-start', cancelFocus)
     camera.on('wheel-start', cancelFocus)
     camera.on('animate-end', finishFocus)
+    motionPreference?.addEventListener('change', handleMotionPreferenceChange)
     disposeInteractions = () => {
+      motionPreference?.removeEventListener('change', handleMotionPreferenceChange)
       cancelFocus()
       disposeInput()
     }

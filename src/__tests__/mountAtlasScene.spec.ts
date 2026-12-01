@@ -85,7 +85,8 @@ function node(id: string, x: number, origin: AtlasSceneNode['origin']): AtlasSce
 }
 
 async function setup(reducedMotion = false) {
-  vi.stubGlobal('matchMedia', (media: string) => ({ matches: reducedMotion, media }))
+  const motionPreference = Object.assign(new EventTarget(), { matches: reducedMotion })
+  vi.stubGlobal('matchMedia', () => motionPreference)
   vi.stubGlobal(
     'ResizeObserver',
     class {
@@ -130,7 +131,7 @@ async function setup(reducedMotion = false) {
     )
   }
 
-  return { camera, callbacks, handle, pointer, abort }
+  return { camera, callbacks, handle, pointer, abort, motionPreference }
 }
 
 describe('map discovery results', () => {
@@ -273,6 +274,22 @@ describe('map focus', () => {
     expect(camera.plugins.remove).toHaveBeenCalledTimes(3)
     handle.focusNode('b')
     expect(camera.animate).toHaveBeenCalledTimes(3)
+  })
+
+  it('finishes in-flight focus immediately when reduced motion is enabled', async () => {
+    const { camera, handle, motionPreference, abort } = await setup()
+    const removeListener = vi.spyOn(motionPreference, 'removeEventListener')
+    handle.focusNode('a')
+    expect(camera.animate).toHaveBeenCalledOnce()
+
+    motionPreference.matches = true
+    motionPreference.dispatchEvent(new Event('change'))
+    expect(camera.plugins.remove).toHaveBeenCalledExactlyOnceWith('animate')
+    expect(camera.animate).toHaveBeenCalledOnce()
+    expect(camera.moveCenter).toHaveBeenLastCalledWith({ x: 100, y: 150 })
+
+    abort.abort()
+    expect(removeListener).toHaveBeenCalledExactlyOnceWith('change', expect.any(Function))
   })
 
   it('uses the same viewport for immediate reduced-motion focus', async () => {

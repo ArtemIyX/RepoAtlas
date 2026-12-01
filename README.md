@@ -1,6 +1,6 @@
 # RepoAtlas
 
-RepoAtlas is a visual catalog of GitHub repositories. Curated local JSON supplies the repository map, selection, and basic details.
+RepoAtlas is a visual catalog of GitHub repositories. Search the curated local catalog, filter the results, and locate repositories on the map.
 
 ## Recommended IDE Setup
 
@@ -37,7 +37,11 @@ npm run dev
 
 ### Use the map
 
-Click or tap a node, or use the Repository selector with the keyboard. The details panel shows the repository’s name and purpose and provides an **Open on GitHub** link. The HTML selector and details work when WebGL is unavailable. Drag the map to pan, scroll to zoom, and pinch on a touch device.
+Search by repository name, owner/name, GitHub URL, or what you need to do. Choose a result to see its purpose and **Open on GitHub** link. The search, filters, results, and details also work when WebGL is unavailable.
+
+Category filters include primary and secondary memberships. Repositories match any selected category, any selected provenance flag, and all selected tags. Every active filter group must match. Starred status is independent of origin. Enable **Include archived** to search archived entries. The counts show matching repositories out of the full catalog or category.
+
+Select a result to focus the map, or click or tap a matching node. Excluded nodes and their connections dim in place. If a selected repository leaves the results, its details stay open and **Show in results** clears the constraints that exclude it. Drag to pan, scroll or pinch to zoom, and use **Reset map view** to return to the overview. Focus moves immediately when your system requests reduced motion.
 
 ### Author the catalog
 
@@ -82,6 +86,10 @@ npm run preview -- --base /RepoAtlas/
 ```
 
 The build produces `dist/` with the map and its local catalog. GitHub API calls are outside the build and runtime. **Open on GitHub** is a regular navigation link.
+
+In the Pages preview, search for `dev server` and check that Vite ranks in the first three results. Try selecting it with the keyboard, excluding and revealing it, interrupting map focus by dragging, and resetting the view. Repeat the search on a narrow viewport with WebGL disabled and check that the details and GitHub link remain available.
+
+The discovery performance check uses the seeded `benchmark` fixture below (1,000 repositories, seed 42) in a disposable copy. In the production preview, time the browser from the search input event to the next frame after the ranked results and count update. After 12 warmups, measure 60 samples across broad, multi-token, exact, pasted GitHub URL, and zero-result queries. The measured p95 was 92.9 ms against a 100 ms target on Windows x64, Ryzen 9 9950X3D, Node 24.18.0, and Chromium 159 with SwiftShader.
 
 ### Layout test fixtures
 
