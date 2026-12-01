@@ -16,8 +16,8 @@ if (!vue || !vite || !relation || !frameworks) throw new Error('Expected catalog
 const authored = {
   'atlas.config.json': config,
   'categories.json': categories,
-  'repositories.json': repositories,
-  'relationships.json': relationships,
+  'repositories.json': [vue, vite],
+  'relationships.json': [relation],
 }
 
 describe('validateCatalog', () => {
@@ -43,7 +43,7 @@ describe('validateCatalog', () => {
       catalog: {
         config,
         categories,
-        relationships,
+        relationships: [relation],
         repositories: [
           {
             owner: vue.owner,
@@ -129,7 +129,7 @@ describe('validateCatalog', () => {
         expect.objectContaining({
           file: 'categories.json',
           recordId: frameworks.id,
-          path: [2, 'id'],
+          path: [categories.length, 'id'],
         }),
         expect.objectContaining({ file: 'repositories.json', recordId: vue.id, path: [1, 'id'] }),
         expect.objectContaining({

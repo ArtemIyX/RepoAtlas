@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
+import categories from '../../../data/categories.json'
 import relationships from '../../../data/relationships.json'
 import repositories from '../../../data/repositories.json'
 import { catalogFiles } from '../validateCatalog'
@@ -46,7 +47,9 @@ describe('validate:data CLI', () => {
     const result = runCli()
 
     expect(result.status).toBe(0)
-    expect(result.stdout).toContain('categories: 2, repositories: 2, relationships: 1')
+    expect(result.stdout).toContain(
+      `categories: ${categories.length}, repositories: ${repositories.length}, relationships: ${relationships.length}`,
+    )
     expect(result.stderr).toBe('')
     expect(snapshot(dataDirectory)).toEqual(before)
   })
@@ -57,6 +60,7 @@ describe('validate:data CLI', () => {
       JSON.stringify([
         { ...firstRepository, url: `${firstRepository.url}/`, tags: [' C++ ', 'c++'] },
         secondRepository,
+        ...repositories.slice(2),
       ]),
     )
     const before = snapshot(directory)

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "title": "RepoAtlas starter catalog",
-  "subtitle": "Illustrative entries from the RepoAtlas frontend toolchain",
+  "subtitle": "A curated map of public projects for building, testing, and visualizing web apps",
   "theme": "dark",
   "layout": {
     "algorithmVersion": 1,

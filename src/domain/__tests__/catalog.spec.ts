@@ -66,11 +66,13 @@ describe('createCatalog', () => {
     expect(catalog.getRepository('vite')?.name).toBe('vite')
     expect(catalog.getCategory('frameworks')?.name).toBe('Frontend frameworks')
     expect(catalog.getCategory('tooling')?.name).toBe('Development tooling')
-    expect(catalog.getRelationships('vue')).toEqual([
-      { relationship: relationships[0], otherRepositoryId: 'vite', direction: 'symmetric' },
-    ])
-    expect(catalog.getNeighbors('vue')).toEqual(['vite'])
-    expect(catalog.getNeighbors('vite')).toEqual(['vue'])
+    expect(catalog.getRelationships('vue')).toContainEqual({
+      relationship: relationships[0],
+      otherRepositoryId: 'vite',
+      direction: 'symmetric',
+    })
+    expect(catalog.getNeighbors('vue')).toContain('vite')
+    expect(catalog.getNeighbors('vite')).toContain('vue')
   })
 
   it('returns primary and all category members in repository order', () => {

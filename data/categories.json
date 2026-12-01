@@ -10,5 +10,23 @@
     "name": "Development tooling",
     "color": "#646CFF",
     "order": 20
+  },
+  {
+    "id": "quality",
+    "name": "Testing and code quality",
+    "color": "#F59E0B",
+    "order": 30
+  },
+  {
+    "id": "visualization",
+    "name": "Rendering and visualization",
+    "color": "#F472B6",
+    "order": 40
+  },
+  {
+    "id": "validation",
+    "name": "Data validation",
+    "color": "#22D3EE",
+    "order": 50
   }
 ]
