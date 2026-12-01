@@ -59,7 +59,13 @@ The files in `data/` demonstrate version 1 of the authoring format. They are ill
 - `repositories.json` describes repositories and their category memberships. Each repository has a stable catalog ID, and its origin and starred status are separate fields.
 - `relationships.json` connects repositories by catalog ID and names the kind of relationship.
 
-Run `npm run test:unit -- --run src/domain/__tests__/schema.spec.ts` to check the examples against the TypeScript schemas. These schemas check fields and value ranges. The planned catalog validation command will check cross-file references, duplicates, and the strict GitHub URL policy.
+Run catalog validation after editing the JSON files.
+
+```sh
+npm run validate:data
+```
+
+The command checks file structure, repository URLs, duplicates, and cross-file references. It prints counts and exits with status `0` for valid data. Errors identify the file, record when available, and field, and return a nonzero exit status. Validation reads the source files and normalizes tags and aliases in memory. To check a different catalog, run `npm run validate:data -- <data-directory>`. Run validation separately from the production build.
 
 ### Type-Check, Compile and Minify for Production
 
