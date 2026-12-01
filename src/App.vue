@@ -1,17 +1,42 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
-import { mountAtlasScene } from './atlas/mountAtlasScene'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
+import { mountAtlasScene, type NodeAnchor } from './atlas/mountAtlasScene'
+import type { SampleNode } from './atlas/sampleGraph'
 
 const canvasHost = ref<HTMLElement | null>(null)
 const status = ref<'loading' | 'ready' | 'error'>('loading')
 const lifetime = new AbortController()
+const selectedNode = shallowRef<SampleNode>()
+const anchor = shallowRef<NodeAnchor | null>(null)
+const contextLabel = ref('')
+
+const labelStyle = computed(() => {
+  if (!anchor.value) return {}
+  const { x, y, width, height } = anchor.value
+  return {
+    '--anchor-x': `${x}px`,
+    '--anchor-y': `${y}px`,
+    '--canvas-width': `${width}px`,
+    '--canvas-height': `${height}px`,
+  }
+})
 
 onMounted(async () => {
   const host = canvasHost.value
   if (!host) return
 
   try {
-    await mountAtlasScene(host, lifetime.signal)
+    await mountAtlasScene(host, lifetime.signal, {
+      selectNode(node) {
+        selectedNode.value = node
+      },
+      positionLabel(position) {
+        anchor.value = position
+      },
+      openSampleAction(node) {
+        contextLabel.value = node.label
+      },
+    })
     if (!lifetime.signal.aborted) status.value = 'ready'
   } catch {
     if (!lifetime.signal.aborted) status.value = 'error'
@@ -28,11 +53,24 @@ onBeforeUnmount(() => lifetime.abort())
         <h1>RepoAtlas</h1>
         <p>50 sample repositories</p>
       </div>
-      <p class="atlas-controls">Drag to pan. Scroll or pinch to zoom.</p>
+      <p class="atlas-controls">Click or tap to select. Drag to pan. Scroll or pinch to zoom.</p>
     </header>
 
     <section class="atlas-map" aria-label="Repository map">
       <div ref="canvasHost" class="atlas-canvas"></div>
+      <p
+        v-if="selectedNode && anchor"
+        class="atlas-node-label"
+        :class="{ 'atlas-node-label-below': anchor.y < 42 }"
+        :data-node-id="selectedNode.id"
+        :style="labelStyle"
+        role="status"
+      >
+        {{ selectedNode.label }}
+      </p>
+      <p v-if="contextLabel" class="atlas-context-status" role="status">
+        Sample action: {{ contextLabel }}
+      </p>
       <p v-if="status === 'loading'" class="atlas-status" role="status">Loading the map…</p>
       <p v-else-if="status === 'error'" class="atlas-status" role="alert">
         The map could not start. Check that WebGL is available and reload to try again.
@@ -107,6 +145,55 @@ body {
 
 .atlas-canvas :deep(canvas:active) {
   cursor: grabbing;
+}
+
+.atlas-node-label {
+  --label-offset: calc(-100% - 0.75rem);
+  position: absolute;
+  top: var(--anchor-y);
+  left: var(--anchor-x);
+  box-sizing: border-box;
+  inline-size: max-content;
+  max-inline-size: calc(100% - 8px);
+  margin: 0;
+  padding: 0.35rem 0.6rem;
+  border: 1px solid #53688d;
+  border-radius: 0.375rem;
+  background: #101826;
+  color: #e8edf8;
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  transform: translate(
+    clamp(
+      calc(4px - var(--anchor-x)),
+      -50%,
+      calc(var(--canvas-width) - var(--anchor-x) - 100% - 4px)
+    ),
+    clamp(
+      calc(4px - var(--anchor-y)),
+      var(--label-offset),
+      calc(var(--canvas-height) - var(--anchor-y) - 100% - 4px)
+    )
+  );
+}
+
+.atlas-node-label-below {
+  --label-offset: 0.75rem;
+}
+
+.atlas-context-status {
+  position: absolute;
+  inset-inline: 0.75rem;
+  inset-block-end: 0.75rem;
+  width: fit-content;
+  max-inline-size: calc(100% - 1.5rem);
+  margin: 0;
+  padding: 0.35rem 0.6rem;
+  border-radius: 0.375rem;
+  background: #101826;
+  font-size: 0.8125rem;
+  pointer-events: none;
 }
 
 .atlas-status {

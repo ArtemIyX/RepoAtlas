@@ -1,0 +1,103 @@
+import type { SampleNode } from './sampleGraph'
+
+export const dragThreshold = 5
+
+interface AtlasInputOptions {
+  hitNode: (clientX: number, clientY: number) => SampleNode | undefined
+  selectNode: (node: SampleNode) => void
+  openSampleAction: (node: SampleNode) => void
+}
+
+interface Candidate {
+  pointerId: number
+  x: number
+  y: number
+  node: SampleNode
+}
+
+export function bindAtlasInput(canvas: HTMLCanvasElement, options: AtlasInputOptions): () => void {
+  const activePointers = new Set<number>()
+  let candidate: Candidate | undefined
+
+  function pointerDown(event: PointerEvent) {
+    if (event.button !== 0) return
+    const startsOnCanvas = event.composedPath().includes(canvas)
+    if (!startsOnCanvas && (event.pointerType !== 'touch' || activePointers.size === 0)) return
+
+    activePointers.add(event.pointerId)
+    candidate = undefined
+    if (
+      !startsOnCanvas ||
+      activePointers.size !== 1 ||
+      (event.pointerType === 'touch' && !event.isPrimary)
+    ) {
+      return
+    }
+
+    const node = options.hitNode(event.clientX, event.clientY)
+    if (node) candidate = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, node }
+  }
+
+  function pointerMove(event: PointerEvent) {
+    if (candidate?.pointerId === event.pointerId && hasMoved(event, candidate)) {
+      candidate = undefined
+    }
+  }
+
+  function pointerUp(event: PointerEvent) {
+    if (!activePointers.delete(event.pointerId)) return
+    const pending = candidate
+    candidate = undefined
+    if (
+      pending?.pointerId === event.pointerId &&
+      event.button === 0 &&
+      !hasMoved(event, pending) &&
+      options.hitNode(event.clientX, event.clientY)?.id === pending.node.id
+    ) {
+      options.selectNode(pending.node)
+    }
+  }
+
+  function cancelPointer(event: PointerEvent) {
+    if (activePointers.delete(event.pointerId)) candidate = undefined
+  }
+
+  function losePointerCapture(event: PointerEvent) {
+    if (activePointers.has(event.pointerId)) candidate = undefined
+  }
+
+  function resetPointers() {
+    activePointers.clear()
+    candidate = undefined
+  }
+
+  function contextMenu(event: MouseEvent) {
+    if (event.button !== 2 || ('pointerType' in event && event.pointerType === 'touch')) return
+    const node = options.hitNode(event.clientX, event.clientY)
+    if (node) {
+      event.preventDefault()
+      options.openSampleAction(node)
+    }
+  }
+
+  const listeners = new AbortController()
+  const { signal } = listeners
+  const capture = { signal, capture: true }
+  // Surrounding UI can receive and stop events from a gesture that began on the map.
+  window.addEventListener('pointerdown', pointerDown, capture)
+  window.addEventListener('pointermove', pointerMove, capture)
+  window.addEventListener('pointerup', pointerUp, capture)
+  window.addEventListener('pointercancel', cancelPointer, capture)
+  canvas.addEventListener('contextmenu', contextMenu, { signal })
+  canvas.addEventListener('lostpointercapture', losePointerCapture, { signal })
+  window.addEventListener('blur', resetPointers, { signal })
+
+  return () => {
+    listeners.abort()
+    resetPointers()
+  }
+}
+
+function hasMoved(event: PointerEvent, candidate: Candidate): boolean {
+  return Math.hypot(event.clientX - candidate.x, event.clientY - candidate.y) >= dragThreshold
+}

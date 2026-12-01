@@ -42,11 +42,13 @@ The sample map uses `pixi.js@8.23.0` and `pixi-viewport@7.0.3`.
 1. Open the local app in a browser with WebGL enabled. The canvas should show 50 sample nodes and their connecting lines.
 2. Drag the map to pan, scroll over it to zoom, and use two fingers to pinch on a touch device or in browser touch emulation.
 3. Resize the window and check that the map fills its panel. On a high-DPI screen, the canvas backing resolution scales with device pixel ratio up to 2.
-4. Disable WebGL and reload. The app should show a readable map error.
+4. Click or tap a node. Its label should track the node as you pan, zoom, and resize. Dragging, pinching, and clicking empty space should keep the same selection.
+5. Right-click a node to see the sample action message. Right-click empty space to see the browser menu.
+6. Disable WebGL and reload. The app should show a readable map error.
 
 From the same checkout, run `npm run build` and `npm run test:unit -- --run`.
 
-The prototype passed browser smoke checks in Chromium 159 on Windows using SwiftShader. The checks covered 50 visible nodes, drag, wheel zoom, emulated pinch, resize, the DPR cap, WebGL failure, and one live canvas after remount.
+The map passed smoke checks in Chromium 159 and Microsoft Edge 158 on Windows using SwiftShader. Both browsers checked mouse selection, right-click behavior, label alignment across pan, zoom and resize at DPR 2, and cleanup after remount. Chromium also checked DPR 1, emulated tap and pinch, touch cancellation, and recovery after a second contact outside the map. The original WebGL failure and DPR cap checks still pass.
 
 ### Type-Check, Compile and Minify for Production
 

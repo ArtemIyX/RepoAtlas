@@ -1,18 +1,38 @@
 import { Application, Graphics, Sprite, type Texture } from 'pixi.js'
 import { Viewport } from 'pixi-viewport'
-import { sampleEdges, sampleNodes, worldHeight, worldWidth } from './sampleGraph'
+import { bindAtlasInput, dragThreshold } from './bindAtlasInput'
+import { sampleEdges, sampleNodes, type SampleNode, worldHeight, worldWidth } from './sampleGraph'
 
-export async function mountAtlasScene(host: HTMLElement, signal: AbortSignal): Promise<void> {
+export interface NodeAnchor {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+interface AtlasSceneCallbacks {
+  selectNode: (node: SampleNode) => void
+  positionLabel: (anchor: NodeAnchor | null) => void
+  openSampleAction: (node: SampleNode) => void
+}
+
+export async function mountAtlasScene(
+  host: HTMLElement,
+  signal: AbortSignal,
+  callbacks: AtlasSceneCallbacks,
+): Promise<void> {
   const app = new Application()
   let viewport: Viewport | undefined
   let nodeTexture: Texture | undefined
   let observer: ResizeObserver | undefined
   let resize: (() => void) | undefined
+  let disposeInteractions: (() => void) | undefined
 
   function dispose() {
     signal.removeEventListener('abort', dispose)
     observer?.disconnect()
     if (resize) window.removeEventListener('resize', resize)
+    disposeInteractions?.()
     viewport?.plugins.removeAll()
     viewport?.destroy({ children: true, context: true })
     nodeTexture?.destroy(true)
@@ -39,6 +59,7 @@ export async function mountAtlasScene(host: HTMLElement, signal: AbortSignal): P
       events: app.renderer.events,
       ticker: app.ticker,
       passiveWheel: false,
+      threshold: dragThreshold,
     })
     viewport = camera
     app.stage.addChild(camera)
@@ -78,6 +99,45 @@ export async function mountAtlasScene(host: HTMLElement, signal: AbortSignal): P
     camera.on('moved', markNavigated)
     camera.on('zoomed', markNavigated)
 
+    let selectedNode: SampleNode | undefined
+
+    function projectNode(node: SampleNode, bounds: DOMRect) {
+      const point = camera.toScreen(node.x, node.y)
+      return {
+        x: (point.x / app.screen.width) * bounds.width,
+        y: (point.y / app.screen.height) * bounds.height,
+      }
+    }
+
+    function hitNode(clientX: number, clientY: number): SampleNode | undefined {
+      const bounds = app.canvas.getBoundingClientRect()
+      const x = clientX - bounds.left
+      const y = clientY - bounds.top
+      if (x < 0 || y < 0 || x >= bounds.width || y >= bounds.height) return
+
+      // The last matching glyph is drawn on top.
+      const scaleX = (camera.scale.x * bounds.width) / app.screen.width
+      const scaleY = (camera.scale.y * bounds.height) / app.screen.height
+      let hit: SampleNode | undefined
+      for (const node of sampleNodes) {
+        const point = projectNode(node, bounds)
+        const radiusX = node.radius * scaleX
+        const radiusY = node.radius * scaleY
+        if (((x - point.x) / radiusX) ** 2 + ((y - point.y) / radiusY) ** 2 <= 1) hit = node
+      }
+      return hit
+    }
+
+    function updateSelectedPosition() {
+      if (!selectedNode) return
+      const bounds = app.canvas.getBoundingClientRect()
+      const { x, y } = projectNode(selectedNode, bounds)
+      const { width, height } = bounds
+      callbacks.positionLabel(
+        x >= 0 && y >= 0 && x < width && y < height ? { x, y, width, height } : null,
+      )
+    }
+
     const layout = () => {
       const { width, height, resolution } = measureHost(host)
       if (width < 2 || height < 2) return
@@ -92,6 +152,7 @@ export async function mountAtlasScene(host: HTMLElement, signal: AbortSignal): P
       }
       if (hasNavigated) camera.moveCenter(center)
       else camera.fit().moveCenter(worldWidth / 2, worldHeight / 2)
+      updateSelectedPosition()
     }
     resize = layout
     layout()
@@ -99,6 +160,20 @@ export async function mountAtlasScene(host: HTMLElement, signal: AbortSignal): P
     app.canvas.setAttribute('role', 'img')
     app.canvas.setAttribute('aria-label', 'Map of 50 sample repositories connected by lines')
     host.append(app.canvas)
+    const disposeInput = bindAtlasInput(app.canvas, {
+      hitNode,
+      selectNode(node) {
+        selectedNode = node
+        callbacks.selectNode(node)
+        updateSelectedPosition()
+      },
+      openSampleAction: callbacks.openSampleAction,
+    })
+    camera.on('moved', updateSelectedPosition)
+    disposeInteractions = () => {
+      disposeInput()
+      camera.off('moved', updateSelectedPosition)
+    }
     app.render()
     app.start()
 

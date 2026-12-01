@@ -11,19 +11,37 @@ const clusters = [
 
 const satellitesPerCluster = 9
 
-export const sampleNodes = clusters.flatMap((cluster, clusterIndex) => [
-  { ...cluster, radius: 11 },
-  ...Array.from({ length: satellitesPerCluster }, (_, index) => {
-    const angle = (index / satellitesPerCluster) * Math.PI * 2 + clusterIndex * 0.63
-    const radius = 62 + ((index * 19 + clusterIndex * 7) % 46)
+export interface SampleNode {
+  id: string
+  label: string
+  x: number
+  y: number
+  color: number
+  radius: number
+}
+
+export const sampleNodes: readonly SampleNode[] = clusters
+  .flatMap((cluster, clusterIndex) => [
+    { ...cluster, radius: 11 },
+    ...Array.from({ length: satellitesPerCluster }, (_, index) => {
+      const angle = (index / satellitesPerCluster) * Math.PI * 2 + clusterIndex * 0.63
+      const radius = 62 + ((index * 19 + clusterIndex * 7) % 46)
+      return {
+        x: cluster.x + Math.cos(angle) * radius,
+        y: cluster.y + Math.sin(angle) * radius,
+        color: cluster.color,
+        radius: 4 + ((index + clusterIndex) % 3),
+      }
+    }),
+  ])
+  .map((node, index) => {
+    const number = index + 1
     return {
-      x: cluster.x + Math.cos(angle) * radius,
-      y: cluster.y + Math.sin(angle) * radius,
-      color: cluster.color,
-      radius: 4 + ((index + clusterIndex) % 3),
+      ...node,
+      id: `sample-${number}`,
+      label: `Sample repository ${String(number).padStart(2, '0')}`,
     }
-  }),
-])
+  })
 
 export const sampleEdges = clusters.flatMap((_, clusterIndex) => {
   const hub = clusterIndex * (satellitesPerCluster + 1)
