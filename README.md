@@ -1,6 +1,6 @@
 # RepoAtlas
 
-This template should help get you started developing with Vue 3 in Vite.
+RepoAtlas is a visual catalog of GitHub repositories. The current prototype draws a fixed sample map to verify how PixiJS and pixi-viewport work together inside Vue.
 
 ## Recommended IDE Setup
 
@@ -26,7 +26,7 @@ See [Vite Configuration Reference](https://vite.dev/config/).
 ## Project Setup
 
 ```sh
-npm install
+npm ci
 ```
 
 ### Compile and Hot-Reload for Development
@@ -34,6 +34,19 @@ npm install
 ```sh
 npm run dev
 ```
+
+### Check the map prototype
+
+The sample map uses `pixi.js@8.23.0` and `pixi-viewport@7.0.3`.
+
+1. Open the local app in a browser with WebGL enabled. The canvas should show 50 sample nodes and their connecting lines.
+2. Drag the map to pan, scroll over it to zoom, and use two fingers to pinch on a touch device or in browser touch emulation.
+3. Resize the window and check that the map fills its panel. On a high-DPI screen, the canvas backing resolution scales with device pixel ratio up to 2.
+4. Disable WebGL and reload. The app should show a readable map error.
+
+From the same checkout, run `npm run build` and `npm run test:unit -- --run`.
+
+The prototype passed browser smoke checks in Chromium 159 on Windows using SwiftShader. The checks covered 50 visible nodes, drag, wheel zoom, emulated pinch, resize, the DPR cap, WebGL failure, and one live canvas after remount.
 
 ### Type-Check, Compile and Minify for Production
 
