@@ -1,7 +1,7 @@
 import { mount } from '@vue/test-utils'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import RepositoryDetailsDialog from '../components/RepositoryDetailsDialog.vue'
-import type { RepositoryDetails } from '../domain/repositoryDetails'
+import type { CatalogRepository } from '../domain/catalog'
 
 const methods = ['showModal', 'close'] as const
 const originalMethods = methods.map((method) =>
@@ -27,14 +27,14 @@ afterAll(() => {
   }
 })
 
-const repo: RepositoryDetails['repository'] = {
+const repo: CatalogRepository = {
   id: 'tool',
   name: 'tool',
   owner: 'demo',
   url: 'https://github.com/demo/tool',
   primaryCategoryId: 'tools',
   description: 'Navigate the atlas.',
-  purpose: '  Navigate the atlas.  ',
+  purpose: 'Open your repository map.',
   aliases: [],
   tags: [],
   secondaryCategoryIds: [],
@@ -44,71 +44,68 @@ const repo: RepositoryDetails['repository'] = {
   featured: false,
 }
 
-function details(relatedCount: number): RepositoryDetails {
-  return {
-    repository: repo,
-    categories: [],
-    relationships: Array.from({ length: relatedCount }, (_, index) => {
-      const id = 'neighbor-' + index
-      return {
-        id,
-        label: 'Depends on',
-        repository: { ...repo, id, name: id, url: 'https://github.com/demo/' + id },
-      }
-    }),
-  }
-}
-
-function open(data: RepositoryDetails) {
-  return mount(RepositoryDetailsDialog, {
-    props: {
-      details: data,
-      outsideResults: false,
-      canFocus: true,
-      repositoryHref: (id) => '#repo/' + id,
-    },
-  })
+function open(repository = repo) {
+  return mount(RepositoryDetailsDialog, { props: { repository } })
 }
 
 describe('repository detail panel', () => {
-  it('keeps archive and provenance visible and omits repeated or missing details', async () => {
-    const data = details(0)
-    const panel = open(data)
-
-    expect(panel.get('.repository-dialog__status').text()).toContain('Fork · Archived')
-    expect(panel.get('.repository-dialog__purpose').text()).toBe('Navigate the atlas.')
-    expect(panel.find('.repository-dialog__more').exists()).toBe(false)
-    expect(panel.find('.repository-dialog__related').exists()).toBe(false)
-
-    await panel.setProps({
-      details: {
-        ...data,
-        repository: { ...repo, description: 'More about its keyboard controls.' },
-      },
+  it('uses the catalog description and up to five distinct tags, with a sparse fallback', async () => {
+    const panel = open({
+      ...repo,
+      tags: [' alpha ', 'ALPHA', 'Beta', 'gamma', 'delta', 'epsilon', 'zeta'],
     })
-    expect(panel.get('.repository-dialog__more summary').text()).toBe('More details')
-    expect(panel.get('.repository-dialog__more p').text()).toBe('More about its keyboard controls.')
+
+    expect(panel.get('.repository-dialog__owner').text()).toBe('demo')
+    expect(panel.get('h2 button').text()).toBe('tool')
+    expect(panel.get('h2 button').attributes('title')).toBe('Copy GitHub link')
+    expect(panel.get('.repository-dialog__description').text()).toBe(repo.description)
+    expect(panel.findAll('[aria-label="Topics"] li').map((item) => item.text())).toEqual([
+      'alpha',
+      'Beta',
+      'gamma',
+      'delta',
+      'epsilon',
+    ])
+
+    await panel.setProps({ repository: { ...repo, description: '' } })
+    expect(panel.get('.repository-dialog__description').text()).toBe(repo.purpose)
+    expect(panel.find('[aria-label="Topics"]').exists()).toBe(false)
     panel.unmount()
   })
 
-  it('starts with four related links and resets the disclosure for another repository', async () => {
-    const data = details(6)
-    const panel = open(data)
-    const rows = () => panel.findAll('.repository-dialog__relationships a')
-    const more = () => panel.get('.repository-dialog__show-more')
+  it('only closes for an intentional pointer press and release on the backdrop', () => {
+    const panel = open()
+    const dialog = panel.get('dialog')
+    const body = panel.get('.repository-dialog__body')
+    vi.spyOn(dialog.element, 'getBoundingClientRect').mockReturnValue(
+      new DOMRect(100, 100, 200, 200),
+    )
 
-    expect(rows()).toHaveLength(4)
-    expect(more().attributes('aria-expanded')).toBe('false')
-    await more().trigger('click')
-    expect(rows()).toHaveLength(6)
-    expect(more().attributes('aria-expanded')).toBe('true')
-    expect(rows()[5]?.attributes('href')).toBe('#repo/neighbor-5')
+    function send(target: Element, type: string, clientX: number) {
+      target.dispatchEvent(
+        Object.assign(new MouseEvent(type, { bubbles: true, clientX, clientY: 150 }), {
+          pointerId: 1,
+          isPrimary: true,
+        }),
+      )
+    }
 
-    await panel.setProps({
-      details: { ...data, repository: { ...repo, id: 'other', name: 'other' } },
-    })
-    expect(rows()).toHaveLength(4)
-    expect(more().attributes('aria-expanded')).toBe('false')
+    send(dialog.element, 'pointerup', 90)
+    send(body.element, 'pointerdown', 105)
+    send(dialog.element, 'pointerup', 90)
+    send(dialog.element, 'pointerdown', 90)
+    send(body.element, 'pointerup', 105)
+    send(dialog.element, 'pointerdown', 90)
+    send(dialog.element, 'pointermove', 60)
+    send(dialog.element, 'pointerup', 90)
+    send(dialog.element, 'pointerdown', 90)
+    send(dialog.element, 'pointercancel', 90)
+    send(dialog.element, 'pointerup', 90)
+    expect(panel.emitted('close')).toBeUndefined()
+
+    send(dialog.element, 'pointerdown', 90)
+    send(dialog.element, 'pointerup', 92)
+    expect(panel.emitted('close')).toHaveLength(1)
     panel.unmount()
   })
 })

@@ -1,103 +1,105 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import type { NodeActivationOrigin } from '../atlas/mountAtlasScene'
-import type { RepositoryDetails } from '../domain/repositoryDetails'
-import { createRepositoryDialogMotion } from './repositoryDialogMotion'
+import type { CatalogRepository } from '../domain/catalog'
+import { discoveryTagKey } from '../domain/discoveryFilters'
 
-const visibleRelationCount = 4
-const props = defineProps<{
-  details: RepositoryDetails
-  outsideResults: boolean
-  canFocus: boolean
-  repositoryHref: (id: string) => string
-  accent?: string
-  origin?: NodeActivationOrigin
-}>()
-const emit = defineEmits<{ close: []; reveal: []; focus: []; select: [id: string] }>()
+const props = defineProps<{ repository: CatalogRepository; outsideResults?: boolean }>()
+const emit = defineEmits<{ close: []; reveal: [] }>()
 const dialog = ref<HTMLDialogElement | null>(null)
 const heading = ref<HTMLHeadingElement | null>(null)
-const panel = ref<HTMLElement | null>(null)
-const starGlyph = ref<HTMLElement | null>(null)
-const flightHalo = ref<HTMLElement | null>(null)
 const scrollBody = ref<HTMLElement | null>(null)
-let motion: ReturnType<typeof createRepositoryDialogMotion> | undefined
-const repository = computed(() => props.details.repository)
-const provenance = { owned: 'Owned', fork: 'Fork', external: 'External' } as const
-const stars = new Intl.NumberFormat()
-const shareOpen = ref(false)
-const showAllRelations = ref(false)
 const manualCopyInput = ref<HTMLInputElement | null>(null)
-const copyFeedback = ref<{ message: string; url?: string }>()
+const copyState = ref<'idle' | 'copied' | 'manual'>('idle')
 let copyVersion = 0
+let copyTimer: ReturnType<typeof setTimeout> | undefined
+let backdropPress: { id: number; x: number; y: number } | undefined
 
-const summary = computed(
-  () => repository.value.purpose?.trim() || repository.value.description.trim(),
+const slug = computed(() => `${props.repository.owner}/${props.repository.name}`)
+const description = computed(
+  () => props.repository.description.trim() || props.repository.purpose?.trim(),
 )
-const supportingDescription = computed(() => {
-  const description = repository.value.description.trim()
-  const normalize = (text: string) => text.replace(/\s+/gu, ' ').toLowerCase()
-  return normalize(description) !== normalize(summary.value) ? description : ''
+const topics = computed(() => {
+  const seen = new Set<string>()
+  return props.repository.tags
+    .map((tag) => tag.trim())
+    .filter((tag) => {
+      const key = discoveryTagKey(tag)
+      if (!key || seen.has(key)) return false
+      seen.add(key)
+      return true
+    })
+    .slice(0, 5)
 })
-const notes = computed(() => repository.value.notes?.trim() || '')
-const metadataAvailable = computed(() => {
-  const repo = repository.value
-  return Boolean(
-    repo.tags.length ||
-    repo.license ||
-    repo.stars !== undefined ||
-    repo.metadataUpdatedAt ||
-    props.details.categories.length > 1,
-  )
-})
-const related = computed(() =>
-  showAllRelations.value
-    ? props.details.relationships
-    : props.details.relationships.slice(0, visibleRelationCount),
-)
-
-function followRepository(event: MouseEvent, id: string) {
-  if (
-    event.defaultPrevented ||
-    event.button !== 0 ||
-    event.altKey ||
-    event.ctrlKey ||
-    event.metaKey ||
-    event.shiftKey
-  ) {
-    return
-  }
-  event.preventDefault()
-  emit('select', id)
-}
 
 function resetCopyFeedback() {
   copyVersion++
-  copyFeedback.value = undefined
+  clearTimeout(copyTimer)
+  copyState.value = 'idle'
 }
 
-function toggleShare() {
-  shareOpen.value = !shareOpen.value
-  if (!shareOpen.value) resetCopyFeedback()
-}
-
-async function copyUrl(label: string, url: string) {
+async function copyGitHubLink(event: MouseEvent) {
+  if (event.currentTarget instanceof HTMLButtonElement) {
+    event.currentTarget.focus({ preventScroll: true })
+  }
   resetCopyFeedback()
   const version = copyVersion
+  const url = props.repository.url
   try {
     if (navigator.clipboard) {
       await navigator.clipboard.writeText(url)
-      if (version === copyVersion) copyFeedback.value = { message: label + ' copied.' }
+      if (version === copyVersion) {
+        copyState.value = 'copied'
+        copyTimer = setTimeout(resetCopyFeedback, 1800)
+      }
       return
     }
   } catch {
     // The browser can deny clipboard access even when the API is present.
   }
+
   if (version !== copyVersion) return
-  copyFeedback.value = { message: 'Clipboard unavailable. Copy the URL below.', url }
+  copyState.value = 'manual'
   await nextTick()
   if (version !== copyVersion) return
   manualCopyInput.value?.focus()
   manualCopyInput.value?.select()
+}
+
+function isBackdrop(event: PointerEvent) {
+  const element = dialog.value
+  if (!element || event.target !== element) return false
+  const { left, right, top, bottom } = element.getBoundingClientRect()
+  return (
+    event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom
+  )
+}
+
+function startBackdropPress(event: PointerEvent) {
+  backdropPress =
+    event.isPrimary && event.button === 0 && isBackdrop(event)
+      ? { id: event.pointerId, x: event.clientX, y: event.clientY }
+      : undefined
+}
+
+function cancelBackdropPress() {
+  backdropPress = undefined
+}
+
+function trackBackdropPress(event: PointerEvent) {
+  const press = backdropPress
+  if (
+    press?.id === event.pointerId &&
+    Math.hypot(event.clientX - press.x, event.clientY - press.y) > 8
+  ) {
+    cancelBackdropPress()
+  }
+}
+
+function finishBackdropPress(event: PointerEvent) {
+  trackBackdropPress(event)
+  const shouldClose = backdropPress?.id === event.pointerId && isBackdrop(event)
+  cancelBackdropPress()
+  if (shouldClose) emit('close')
 }
 
 function focusHeading() {
@@ -108,731 +110,347 @@ function focusHeading() {
 onMounted(() => {
   dialog.value?.showModal()
   focusHeading()
-  motion = createRepositoryDialogMotion(window)
-  motion.open(panel.value, starGlyph.value, flightHalo.value, props.origin)
 })
 
+watch([() => props.repository.id, () => props.repository.url], resetCopyFeedback, { flush: 'sync' })
+watch(() => props.repository.id, focusHeading, { flush: 'post' })
 watch(
-  () => repository.value.id,
-  () => {
-    resetCopyFeedback()
-    shareOpen.value = false
-    showAllRelations.value = false
-  },
-  { flush: 'sync' },
-)
-watch(
-  () => repository.value.id,
-  () => {
-    focusHeading()
-    motion?.update(scrollBody.value)
+  () => props.outsideResults,
+  (outsideResults) => {
+    if (!outsideResults) focusHeading()
   },
   { flush: 'post' },
 )
 
 onBeforeUnmount(() => {
-  motion?.dispose()
   resetCopyFeedback()
   if (dialog.value?.open) dialog.value.close()
 })
-
-defineExpose({ focusHeading })
 </script>
 
 <template>
   <dialog
     ref="dialog"
     class="repository-dialog"
-    :style="{ '--repository-accent': accent }"
     aria-labelledby="atlas-repository-title"
     @cancel.prevent="emit('close')"
+    @pointerdown="startBackdropPress"
+    @pointermove="trackBackdropPress"
+    @pointerup="finishBackdropPress"
+    @pointercancel="cancelBackdropPress"
   >
-    <div ref="panel" class="repository-dialog__panel">
-      <header class="repository-dialog__header">
-        <span
-          ref="starGlyph"
-          class="repository-dialog__star"
-          :data-origin="repository.origin"
-          :data-starred="repository.starred || undefined"
+    <header class="repository-dialog__utility">
+      <button
+        type="button"
+        class="repository-dialog__icon"
+        aria-label="Close repository details"
+        title="Close"
+        @click="emit('close')"
+      >
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.6"
           aria-hidden="true"
-        ></span>
-        <div class="repository-dialog__identity">
-          <h2 id="atlas-repository-title" ref="heading" tabindex="-1">
-            <span class="repository-dialog__owner">{{ repository.owner }}/</span>
+        >
+          <path d="m6 6 12 12M18 6 6 18" />
+        </svg>
+      </button>
+    </header>
+
+    <div ref="scrollBody" class="repository-dialog__body">
+      <p class="repository-dialog__owner">{{ repository.owner }}</p>
+      <div class="repository-dialog__identity">
+        <h2 id="atlas-repository-title" ref="heading" :aria-label="slug" tabindex="-1">
+          <button
+            type="button"
+            class="repository-dialog__copy"
+            aria-describedby="atlas-repository-copy-intent"
+            title="Copy GitHub link"
+            @click="copyGitHubLink"
+          >
             <span>{{ repository.name }}</span>
-          </h2>
-          <p class="repository-dialog__status">
-            {{ provenance[repository.origin]
-            }}<template v-if="repository.starred"> · Starred</template
-            ><template v-if="repository.featured"> · Featured</template
-            ><span v-if="repository.archived" class="repository-dialog__archived"> · Archived</span>
-          </p>
-        </div>
-        <button class="repository-dialog__close" type="button" @click="emit('close')">
-          <span class="repository-dialog__close-icon" aria-hidden="true"></span>
-          Close
-        </button>
-      </header>
-
-      <div ref="scrollBody" class="repository-dialog__body">
-        <p v-if="summary" class="repository-dialog__purpose">{{ summary }}</p>
-        <p
-          v-if="details.categories.length || repository.language"
-          class="repository-dialog__context"
-        >
-          <span v-if="details.categories[0]">{{ details.categories[0].name }}</span>
-          <span v-if="repository.language">{{ repository.language }}</span>
-        </p>
-
-        <div v-if="outsideResults" class="repository-dialog__notice">
-          <p>This repository is outside the current results.</p>
-          <button type="button" @click="emit('reveal')">Show in results</button>
-        </div>
-
-        <div class="repository-dialog__actions">
-          <a
-            class="repository-dialog__primary"
-            :href="repository.url"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Open on GitHub
-            <span class="repository-dialog__external-icon" aria-hidden="true"></span>
-          </a>
-          <button v-if="canFocus && !outsideResults" type="button" @click="emit('focus')">
-            Focus in map
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.6"
+              aria-hidden="true"
+            >
+              <rect x="8" y="8" width="12" height="12" rx="1" />
+              <path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" />
+            </svg>
           </button>
-          <button
-            type="button"
-            :aria-expanded="shareOpen"
-            aria-controls="atlas-repository-share"
-            @click="toggleShare"
-          >
-            Share <span class="repository-dialog__chevron" aria-hidden="true"></span>
-          </button>
-        </div>
-
-        <section
-          v-show="shareOpen"
-          id="atlas-repository-share"
-          class="repository-dialog__share"
-          aria-label="Share repository"
+        </h2>
+        <span id="atlas-repository-copy-intent" hidden>Copy GitHub link</span>
+        <a
+          class="repository-dialog__icon"
+          :href="repository.url"
+          :aria-label="`Open ${slug} on GitHub`"
+          title="Open on GitHub"
+          target="_blank"
+          rel="noopener noreferrer"
         >
-          <div class="repository-dialog__share-actions">
-            <button type="button" @click="copyUrl('Atlas link', repositoryHref(repository.id))">
-              Copy atlas link
-            </button>
-            <button type="button" @click="copyUrl('GitHub URL', repository.url)">
-              Copy GitHub URL
-            </button>
-          </div>
-          <p class="repository-dialog__copy-status" role="status">{{ copyFeedback?.message }}</p>
-          <input
-            v-if="copyFeedback?.url"
-            ref="manualCopyInput"
-            class="repository-dialog__copy-url"
-            type="text"
-            :value="copyFeedback.url"
-            aria-label="URL to copy"
-            readonly
-          />
-        </section>
-
-        <section v-if="related.length" class="repository-dialog__related">
-          <h3>Related repositories</h3>
-          <ul id="atlas-repository-related" class="repository-dialog__relationships">
-            <li v-for="relation in related" :key="relation.id">
-              <a
-                :href="repositoryHref(relation.repository.id)"
-                @click="followRepository($event, relation.repository.id)"
-              >
-                <span class="repository-dialog__relation-label">{{ relation.label }}</span>
-                <strong>{{ relation.repository.owner }}/{{ relation.repository.name }}</strong>
-                <span v-if="relation.description" class="repository-dialog__relation-description">{{
-                  relation.description
-                }}</span>
-                <span class="repository-dialog__relation-arrow" aria-hidden="true"></span>
-              </a>
-            </li>
-          </ul>
-          <button
-            v-if="details.relationships.length > visibleRelationCount"
-            type="button"
-            class="repository-dialog__show-more"
-            :aria-expanded="showAllRelations"
-            aria-controls="atlas-repository-related"
-            @click="showAllRelations = !showAllRelations"
-          >
-            {{
-              showAllRelations
-                ? 'Show fewer related repositories'
-                : 'Show more related repositories'
-            }}
-          </button>
-        </section>
-
-        <details
-          v-if="supportingDescription || notes || metadataAvailable"
-          :key="repository.id"
-          class="repository-dialog__more"
-        >
-          <summary>
-            More details <span class="repository-dialog__chevron" aria-hidden="true"></span>
-          </summary>
-          <p v-if="supportingDescription">{{ supportingDescription }}</p>
-          <section v-if="notes" class="repository-dialog__notes">
-            <h3>Curated notes</h3>
-            <p>{{ notes }}</p>
-          </section>
-          <dl v-if="metadataAvailable" class="repository-dialog__metadata">
-            <template v-if="details.categories.length > 1">
-              <dt>Categories</dt>
-              <dd>{{ details.categories.map(({ name }) => name).join(', ') }}</dd>
-            </template>
-            <template v-if="repository.tags.length">
-              <dt>Tags</dt>
-              <dd>{{ repository.tags.join(', ') }}</dd>
-            </template>
-            <template v-if="repository.license">
-              <dt>License</dt>
-              <dd>{{ repository.license }}</dd>
-            </template>
-            <template v-if="repository.stars !== undefined">
-              <dt>Stars (snapshot)</dt>
-              <dd>{{ stars.format(repository.stars) }}</dd>
-            </template>
-            <template v-if="repository.metadataUpdatedAt">
-              <dt>Metadata updated</dt>
-              <dd>
-                <time :datetime="repository.metadataUpdatedAt">{{
-                  repository.metadataUpdatedAt.slice(0, 10)
-                }}</time>
-              </dd>
-            </template>
-          </dl>
-        </details>
+          <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+            <path
+              d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38v-1.49c-2.23.48-2.7-.95-2.7-.95-.37-.93-.89-1.17-.89-1.17-.73-.5.06-.49.06-.49.81.06 1.23.83 1.23.83.71 1.22 1.87.87 2.33.67.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.88.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82A7.7 7.7 0 0 1 8 3.87c.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.43 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48v2.19c0 .21.14.46.55.38A8 8 0 0 0 16 8c0-4.42-3.58-8-8-8Z"
+            />
+          </svg>
+        </a>
+        <span class="repository-dialog__copy-status" role="status">{{
+          copyState === 'copied' ? 'Saved to clipboard' : ''
+        }}</span>
       </div>
+
+      <label v-if="copyState === 'manual'" class="repository-dialog__manual-copy">
+        Select and copy the link
+        <input ref="manualCopyInput" :value="repository.url" type="url" readonly />
+      </label>
+
+      <p v-if="description" class="repository-dialog__description">{{ description }}</p>
+      <ul v-if="topics.length" class="repository-dialog__topics" aria-label="Topics">
+        <li v-for="topic in topics" :key="topic">{{ topic }}</li>
+      </ul>
+      <p v-if="outsideResults" class="repository-dialog__outside-results">
+        This repository is outside the current results.
+        <button type="button" @click="emit('reveal')">Show in results</button>
+      </p>
     </div>
-    <span ref="flightHalo" class="repository-dialog__flight" aria-hidden="true"></span>
   </dialog>
 </template>
 
-<style>
-html:has(.repository-dialog[open]) {
-  overflow: hidden;
-}
-</style>
-
 <style scoped>
 .repository-dialog {
-  --dialog-accent: var(--repository-accent, #69f9ff);
-  --dialog-ink: #101529;
-  --dialog-text: #eaf3ff;
-  --dialog-muted: #aabbd9;
-  --dialog-rule: #354965;
-  --dialog-outline: #607995;
-  --dialog-focus: #00ffff;
-  --dialog-gutter: clamp(1.125rem, 3.2vw, 2rem);
-  position: fixed;
+  --dialog-surface: #16191d;
+  --dialog-border: #383e45;
+  --dialog-text: #f0f3f6;
+  --dialog-muted: #a4acb5;
+  --dialog-focus: #a8c9ff;
+  --dialog-motion-distance: 4px;
+  --dialog-motion-duration: 130ms;
   box-sizing: border-box;
-  inline-size: min(47rem, calc(100% - 2rem));
-  max-inline-size: none;
-  max-block-size: none;
-  margin: auto;
+  width: min(660px, calc(100% - 48px));
+  max-width: none;
+  max-height: calc(100dvh - 48px);
   padding: 0;
-  overflow: visible;
-  border: 0;
-  background: transparent;
+  overflow: hidden;
+  border: 1px solid var(--dialog-border);
+  border-radius: 0;
+  background: var(--dialog-surface);
   color: var(--dialog-text);
   color-scheme: dark;
+  box-shadow: 0 24px 80px #0007;
 }
 
-.repository-dialog__flight {
-  position: fixed;
-  inset: 0 auto auto 0;
-  z-index: 1;
-  inline-size: 40px;
-  block-size: 40px;
-  border-radius: 50%;
-  background: radial-gradient(
-    circle,
-    #f5ffff 0 8%,
-    var(--dialog-accent) 15%,
-    color-mix(in srgb, var(--dialog-accent) 52%, transparent) 27%,
-    transparent 66%
-  );
-  opacity: 0;
-  pointer-events: none;
+.repository-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  animation: repository-dialog-reveal var(--dialog-motion-duration) ease-out both;
 }
 
 .repository-dialog::backdrop {
-  background: rgb(5 8 19 / 73%);
+  background: rgb(3 6 11 / 48%);
 }
 
-.repository-dialog__panel {
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
-  max-block-size: min(48rem, calc(100dvh - 2rem));
-  overflow: hidden;
-  overflow-wrap: anywhere;
-  border: 1px solid var(--dialog-rule);
-  border-block-start-color: color-mix(in srgb, var(--dialog-accent), #435471 54%);
-  border-radius: 1.125rem;
-  background:
-    radial-gradient(
-      ellipse at 9% -10%,
-      color-mix(in srgb, var(--dialog-accent) 15%, transparent),
-      transparent 57%
-    ),
-    var(--dialog-ink);
-  box-shadow:
-    0 1.5rem 5rem rgb(0 0 0 / 47%),
-    0 0 2.7rem color-mix(in srgb, var(--dialog-accent) 11%, transparent);
-}
-
-.repository-dialog__header {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: start;
-  gap: clamp(0.65rem, 2vw, 1.25rem);
-  padding: var(--dialog-gutter);
-  padding-block-end: 1rem;
-}
-
-.repository-dialog__identity {
-  min-inline-size: 0;
-}
-
-.repository-dialog__header h2,
-.repository-dialog__body :is(h3, p) {
-  margin: 0;
-}
-
-.repository-dialog__header h2 {
-  font-size: clamp(1.55rem, 4vw, 2.25rem);
-  font-weight: 720;
-  line-height: 1.08;
-  letter-spacing: -0.035em;
-}
-
-.repository-dialog__owner,
-.repository-dialog__status,
-.repository-dialog__context,
-.repository-dialog__relation-label,
-.repository-dialog__metadata dt {
-  color: var(--dialog-muted);
-  font-family: var(--atlas-hud-font, ui-monospace, monospace);
-  font-size: 0.81rem;
-  letter-spacing: 0.015em;
-  line-height: 1.4;
-}
-
-.repository-dialog__owner {
-  display: block;
-  margin-block-end: 0.25rem;
-  line-height: 1.2;
-}
-
-.repository-dialog__status {
-  margin: 0.45rem 0 0;
-}
-
-.repository-dialog__archived {
-  color: #ffd298;
-}
-
-.repository-dialog__star {
-  position: relative;
-  display: grid;
-  place-items: center;
-  inline-size: clamp(2.5rem, 8vw, 3.5rem);
-  aspect-ratio: 1;
-  border: 1px solid color-mix(in srgb, var(--dialog-accent) 41%, #394b67);
-  border-radius: 0.75rem;
-  background: radial-gradient(
-    circle,
-    color-mix(in srgb, var(--dialog-accent) 28%, transparent),
-    transparent 74%
-  );
-  color: var(--dialog-accent);
-}
-
-.repository-dialog__star::before {
-  inline-size: 37%;
-  aspect-ratio: 1;
-  border-radius: 50%;
-  background: radial-gradient(circle at 41% 38%, #f5fbff 5%, currentColor 50%, #2e4166 100%);
-  box-shadow: 0 0 1rem currentColor;
-  content: '';
-}
-
-.repository-dialog__star[data-origin='owned']::after,
-.repository-dialog__star[data-origin='fork']::after {
-  position: absolute;
-  inline-size: 24%;
-  aspect-ratio: 1;
-  border: 1px solid #293951;
-  border-radius: 50%;
-  content: '';
-}
-
-.repository-dialog__star[data-origin='fork']::after {
-  border-radius: 0.06rem;
-  rotate: 45deg;
-}
-
-.repository-dialog__star[data-starred='true']::before {
-  outline: 1px solid currentColor;
-  outline-offset: 0.23rem;
+.repository-dialog__utility {
+  display: flex;
+  flex-shrink: 0;
+  justify-content: flex-end;
+  border-bottom: 1px solid var(--dialog-border);
 }
 
 .repository-dialog__body {
-  min-block-size: 0;
-  padding: 0 var(--dialog-gutter) var(--dialog-gutter);
+  min-height: 0;
+  padding: 24px 28px 28px;
   overflow: auto;
   overscroll-behavior: contain;
 }
 
-.repository-dialog__purpose {
-  max-inline-size: 58ch;
-  font-size: clamp(1rem, 2vw, 1.13rem);
-  line-height: 1.6;
+.repository-dialog__owner {
+  margin: 0;
+  color: var(--dialog-muted);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
 }
 
-.repository-dialog__body .repository-dialog__context {
+.repository-dialog__identity {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.2rem 0.75rem;
-  margin-block-start: 0.5rem;
-}
-
-.repository-dialog__context span + span::before {
-  margin-inline-end: 0.75rem;
-  content: '·';
-}
-
-.repository-dialog__actions,
-.repository-dialog__share-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.625rem;
-}
-
-.repository-dialog__actions {
-  margin-block: 1.2rem;
-}
-
-.repository-dialog :is(button, .repository-dialog__primary, summary) {
-  display: inline-flex;
-  box-sizing: border-box;
-  min-block-size: 2.75rem;
   align-items: center;
-  justify-content: center;
-  gap: 0.5rem;
-  padding: 0.55rem 0.85rem;
-  border: 1px solid var(--dialog-outline);
-  border-radius: 0.5rem;
-  background: #152038;
-  color: var(--dialog-text);
-  cursor: pointer;
+  column-gap: 4px;
+}
+
+.repository-dialog h2 {
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+  font-size: clamp(1.5rem, 3.4vw, 2rem);
+  line-height: 1.15;
+  letter-spacing: -0.035em;
+}
+
+.repository-dialog__copy,
+.repository-dialog__icon {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
   font: inherit;
-  font-size: 0.86rem;
-  font-weight: 620;
-  line-height: 1.25;
-  text-align: center;
-  transition:
-    background-color 140ms,
-    border-color 140ms,
-    transform 80ms;
+  cursor: pointer;
 }
 
-.repository-dialog .repository-dialog__primary {
-  border-color: #9ffaff;
-  background: #9ffaff;
-  color: #071523;
-  font-weight: 760;
-  text-decoration: none;
+.repository-dialog__copy {
+  max-width: 100%;
+  gap: 8px;
+  text-align: start;
+  letter-spacing: inherit;
 }
 
-.repository-dialog :is(button, summary):hover {
-  border-color: var(--dialog-focus);
-  background: #202e4a;
+.repository-dialog__copy span {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
-.repository-dialog .repository-dialog__primary:hover {
-  border-color: #c5ffff;
-  background: #c5ffff;
+.repository-dialog__icon {
+  justify-content: center;
+  min-width: 44px;
 }
 
-.repository-dialog :is(button, .repository-dialog__primary, summary):active {
-  transform: translateY(1px);
+.repository-dialog__copy svg,
+.repository-dialog__icon svg {
+  flex: 0 0 17px;
+  width: 17px;
+  height: 17px;
 }
 
-.repository-dialog :is(button, a, input, summary, [tabindex]):focus-visible {
+.repository-dialog__copy svg {
+  color: var(--dialog-muted);
+}
+
+.repository-dialog :is(button, a):hover,
+.repository-dialog__copy:hover svg {
+  color: var(--dialog-focus);
+}
+
+.repository-dialog :is(h2, button, a, input):focus-visible {
   outline: 2px solid var(--dialog-focus);
+  outline-offset: -2px;
+}
+
+.repository-dialog h2:focus-visible {
   outline-offset: 3px;
 }
 
-.repository-dialog .repository-dialog__close {
-  align-self: start;
-  padding-inline: 0.7rem;
-  background: transparent;
-  white-space: nowrap;
+.repository-dialog__copy-status {
+  color: var(--dialog-focus);
+  font-size: 0.8rem;
 }
 
-.repository-dialog__close-icon,
-.repository-dialog__external-icon,
-.repository-dialog__chevron,
-.repository-dialog__relation-arrow {
-  position: relative;
-  flex: none;
-  inline-size: 0.65rem;
-  block-size: 0.65rem;
-}
-
-.repository-dialog__close-icon::before,
-.repository-dialog__close-icon::after {
+.repository-dialog__copy-status:empty {
   position: absolute;
-  inset: auto 0;
-  inset-block-start: 46%;
-  border-block-start: 1px solid currentColor;
-  rotate: 45deg;
-  content: '';
 }
 
-.repository-dialog__close-icon::after {
-  rotate: -45deg;
-}
-
-.repository-dialog__external-icon {
-  border-block-start: 1px solid currentColor;
-  border-inline-end: 1px solid currentColor;
-}
-
-.repository-dialog__external-icon::after {
-  position: absolute;
-  inset: 45% -16% auto;
-  border-block-start: 1px solid currentColor;
-  rotate: -45deg;
-  content: '';
-}
-
-.repository-dialog__chevron,
-.repository-dialog__relation-arrow {
-  inline-size: 0.45rem;
-  block-size: 0.45rem;
-  border-block-end: 1px solid currentColor;
-  border-inline-end: 1px solid currentColor;
-  rotate: 45deg;
-}
-
-.repository-dialog button[aria-expanded='true'] .repository-dialog__chevron,
-.repository-dialog details[open] .repository-dialog__chevron {
-  rotate: 225deg;
-}
-
-.repository-dialog__notice,
-.repository-dialog__share {
-  padding: 0.75rem;
-  border-inline-start: 2px solid var(--dialog-accent);
-  border-radius: 0 0.5rem 0.5rem 0;
-  background: #18243c;
-}
-
-.repository-dialog__notice {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem 0.75rem;
-  margin-block-start: 0.75rem;
+.repository-dialog__manual-copy {
+  display: grid;
+  gap: 6px;
+  margin-top: 12px;
   color: var(--dialog-muted);
-  font-size: 0.85rem;
+  font-size: 0.875rem;
 }
 
-.repository-dialog__body .repository-dialog__copy-status {
-  min-block-size: 0;
-  margin-block-start: 0.55rem;
-  color: var(--dialog-muted);
-  font-size: 0.84rem;
-}
-
-.repository-dialog__body .repository-dialog__copy-status:empty {
-  margin: 0;
-}
-
-.repository-dialog__copy-url {
+.repository-dialog__manual-copy input {
   box-sizing: border-box;
-  inline-size: 100%;
-  margin-block-start: 0.55rem;
-  padding: 0.55rem 0.75rem;
-  border: 1px solid var(--dialog-outline);
-  border-radius: 0.375rem;
-  background: var(--dialog-ink);
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid var(--dialog-border);
+  background: #101317;
   color: var(--dialog-text);
   font: inherit;
 }
 
-.repository-dialog__related,
-.repository-dialog__more {
-  margin-block-start: 1.25rem;
-  padding-block-start: 1.05rem;
-  border-block-start: 1px solid var(--dialog-rule);
+.repository-dialog__description {
+  margin: 10px 0 0;
+  color: #d3dae2;
+  font-size: 1rem;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
 }
 
-.repository-dialog__body h3 {
-  font-size: 0.99rem;
-  line-height: 1.3;
-}
-
-.repository-dialog__relationships {
-  display: grid;
-  gap: 0.4rem;
-  margin: 0.6rem 0 0;
+.repository-dialog__topics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 14px 0 0;
   padding: 0;
   list-style: none;
 }
 
-.repository-dialog__relationships a {
-  display: grid;
-  grid-template-columns: minmax(6.75rem, 0.31fr) minmax(0, 1fr) auto;
-  grid-template-areas:
-    'relation name arrow'
-    '. description .';
-  align-items: center;
-  gap: 0 0.65rem;
-  box-sizing: border-box;
-  min-block-size: 2.75rem;
-  padding: 0.5rem 0.75rem;
-  border: 1px solid var(--dialog-rule);
-  border-radius: 0.5rem;
-  background: #141d34;
-  color: var(--dialog-text);
-  line-height: 1.3;
-  text-decoration: none;
+.repository-dialog__topics li {
+  max-width: 100%;
+  padding: 3px 7px;
+  border: 1px solid var(--dialog-border);
+  background: #20242a;
+  color: #c9d1da;
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
 }
 
-.repository-dialog__relationships a:hover {
-  border-color: var(--dialog-focus);
-  background: #202e4a;
-}
-
-.repository-dialog__relation-label {
-  grid-area: relation;
-}
-
-.repository-dialog__relationships strong {
-  grid-area: name;
-  font-size: 0.92rem;
-}
-
-.repository-dialog__relation-description {
-  grid-area: description;
-  margin-block-start: 0.3rem;
+.repository-dialog__outside-results {
+  margin: 10px 0 0;
   color: var(--dialog-muted);
-  font-size: 0.79rem;
-  line-height: 1.45;
+  font-size: 0.875rem;
 }
 
-.repository-dialog__relation-arrow {
-  grid-area: arrow;
-  margin-inline: 0.2rem;
-  color: var(--dialog-focus);
-  rotate: -45deg;
-}
-
-.repository-dialog__show-more {
-  margin-block-start: 0.65rem;
-}
-
-.repository-dialog .repository-dialog__more summary {
-  justify-content: flex-start;
+.repository-dialog__outside-results button {
+  min-height: 44px;
+  padding: 0 4px;
+  border: 0;
   background: transparent;
-  list-style: none;
+  color: var(--dialog-focus);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
 }
 
-.repository-dialog__more summary::-webkit-details-marker {
-  display: none;
-}
-
-.repository-dialog__more > :not(summary) {
-  margin-block-start: 0.75rem;
-  color: var(--dialog-muted);
-  font-size: 0.89rem;
-  line-height: 1.5;
-}
-
-.repository-dialog__notes p {
-  margin-block-start: 0.25rem;
-  white-space: pre-wrap;
-}
-
-.repository-dialog__metadata {
-  display: grid;
-  grid-template-columns: minmax(6rem, max-content) minmax(0, 1fr);
-  gap: 0.4rem 0.75rem;
-  margin-block-end: 0;
-}
-
-.repository-dialog__metadata dd {
-  margin: 0;
-}
-
-@media (max-width: 39rem) {
-  .repository-dialog {
-    inset-block: auto 0;
-    inset-inline: 0;
-    inline-size: 100%;
-    margin: 0 auto;
+@keyframes repository-dialog-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(var(--dialog-motion-distance));
   }
 
-  .repository-dialog__panel {
-    max-block-size: calc(100dvh - max(0.75rem, env(safe-area-inset-top)));
-    border-radius: 1.125rem 1.125rem 0 0;
-  }
-
-  .repository-dialog__body {
-    padding-block-end: max(var(--dialog-gutter), env(safe-area-inset-bottom));
-  }
-
-  .repository-dialog__actions {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr));
-  }
-
-  .repository-dialog .repository-dialog__primary {
-    grid-column: 1 / -1;
-  }
-
-  .repository-dialog__relationships a {
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas:
-      'relation arrow'
-      'name arrow'
-      'description arrow';
-    row-gap: 0.12rem;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .repository-dialog :is(button, a, summary) {
-    transition: none;
-  }
-
-  .repository-dialog :is(button, a, summary):active {
+  to {
+    opacity: 1;
     transform: none;
   }
 }
 
-@media (forced-colors: active) {
-  .repository-dialog__panel {
-    border-color: CanvasText;
-    background: Canvas;
-    color: CanvasText;
+@media (max-width: 600px) {
+  .repository-dialog {
+    --dialog-motion-distance: 8px;
+    --dialog-motion-duration: 150ms;
+    inset: auto 0 0;
+    width: 100%;
+    max-height: min(85dvh, calc(100dvh - 1rem));
+    margin: 0;
+    border-inline: 0;
+    border-bottom: 0;
   }
 
-  .repository-dialog :is(button, a, input, summary, [tabindex]):focus-visible {
-    outline-color: Highlight;
+  .repository-dialog__body {
+    padding: 18px 20px max(22px, env(safe-area-inset-bottom));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .repository-dialog[open] {
+    animation: none;
   }
 }
 </style>

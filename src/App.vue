@@ -1,12 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { createAtlasSceneModel } from './atlas/createAtlasSceneModel'
-import type {
-  AtlasSceneSelection,
-  NodeActivationOrigin,
-  NodeAnchor,
-  NodeHoverTarget,
-} from './atlas/mountAtlasScene'
+import type { AtlasSceneSelection, NodeAnchor, NodeHoverTarget } from './atlas/mountAtlasScene'
 import CosmicSearch from './components/CosmicSearch.vue'
 import NebulaSky from './components/NebulaSky.vue'
 import RepositoryDetailsDialog from './components/RepositoryDetailsDialog.vue'
@@ -17,7 +12,6 @@ import {
   discoveryTagKey,
   filterRepositories,
 } from './domain/discoveryFilters'
-import { getRepositoryDetails } from './domain/repositoryDetails'
 import { createRepositorySearch } from './domain/repositorySearch'
 import generatedAtlas from './generated/atlas.json'
 import { startRepositoryNavigation, type RepositoryLocation } from './router/repositoryNavigation'
@@ -31,8 +25,6 @@ const selectedRepositoryId = ref<string>()
 const focusedRepositoryId = ref<string>()
 const anchor = shallowRef<NodeAnchor | null>(null)
 const discoveryPanel = ref<InstanceType<typeof RepositoryDiscovery> | null>(null)
-const detailsDialog = ref<InstanceType<typeof RepositoryDetailsDialog> | null>(null)
-const dialogOrigin = shallowRef<NodeActivationOrigin>()
 const query = ref('')
 const filters = shallowRef(defaultDiscoveryFilters)
 const linkError = ref('')
@@ -50,7 +42,6 @@ let pointerOnCard = false
 let sceneSelection: AtlasSceneSelection | undefined
 let navigation: ReturnType<typeof startRepositoryNavigation> | undefined
 let detailsOpener: HTMLElement | undefined
-let pendingOrigin: { repositoryId: string; point: NodeActivationOrigin } | undefined
 
 const search = computed(() => {
   const catalog = model.value
@@ -260,14 +251,9 @@ function handleShortcuts(event: KeyboardEvent) {
   }
 }
 
-const selectedDetails = computed(() => {
+const selectedRepository = computed(() => {
   const id = selectedRepositoryId.value
-  const catalog = model.value?.catalog
-  return id && catalog ? getRepositoryDetails(catalog, id) : undefined
-})
-const dialogAccent = computed(() => {
-  const categoryId = selectedDetails.value?.repository.primaryCategoryId
-  return categoryId ? model.value?.catalog.getCategory(categoryId)?.color : undefined
+  return id ? model.value?.catalog.getRepository(id) : undefined
 })
 
 const mapSelectedId = computed(() => {
@@ -287,28 +273,15 @@ watch(
   { flush: 'sync' },
 )
 
-function openRepository(id: string, opener?: HTMLElement, origin?: NodeActivationOrigin) {
+function openRepository(id: string, opener?: HTMLElement) {
   if (!navigation || !model.value?.catalog.getRepository(id)) return
   if (!selectedRepositoryId.value) detailsOpener = opener
-
-  // The route owner applies in-app navigation synchronously. An origin belongs only to that request.
-  pendingOrigin = origin ? { repositoryId: id, point: origin } : undefined
-  try {
-    navigation.open(id)
-  } finally {
-    pendingOrigin = undefined
-  }
+  navigation.open(id)
 }
 
 function applyLocation(location: RepositoryLocation) {
-  const origin = pendingOrigin
-  pendingOrigin = undefined
-  dialogOrigin.value = undefined
   linkError.value = ''
   if (location.kind === 'repository' && model.value?.catalog.getRepository(location.id)) {
-    if (!selectedRepositoryId.value && origin?.repositoryId === location.id) {
-      dialogOrigin.value = origin.point
-    }
     sceneSelection?.setInputEnabled(false)
     selectedRepositoryId.value = location.id
     focusedRepositoryId.value = undefined
@@ -328,10 +301,6 @@ function closeRepository() {
   navigation?.close()
 }
 
-function repositoryHref(id: string) {
-  return navigation?.shareUrl(id) ?? ''
-}
-
 function selectFromList(id: string, opener: HTMLElement) {
   if (results.value?.matchingIds.has(id)) openRepository(id, opener)
 }
@@ -344,26 +313,14 @@ async function hideRepository() {
   await nextTick()
   if (selectedRepositoryId.value || lifetime.signal.aborted) return
   sceneSelection?.setInputEnabled(true)
-  if (focusedRepositoryId.value) return
   if (opener?.isConnected) opener.focus()
   else if (status.value === 'renderer-error') discoveryPanel.value?.focusResult()
   else if (searchOpen.value) searchControl.value?.focusInput()
   else focusMapRegion()
 }
 
-async function focusRepositoryOnMap() {
-  const id = mapSelectedId.value
-  if (!id || !sceneSelection) return
-  focusedRepositoryId.value = id
-  closeRepository()
-  await nextTick()
-  if (selectedRepositoryId.value || lifetime.signal.aborted || !results.value?.matchingIds.has(id))
-    return
-  focusMapTarget(id)
-}
-
-async function revealSelectedRepository() {
-  const repository = selectedDetails.value?.repository
+function revealSelectedRepository() {
+  const repository = selectedRepository.value
   if (!repository) return
   const { categoryIds, provenance, tags, includeArchived } = filters.value
   const categoryMatches = categoryIds.some(
@@ -380,8 +337,6 @@ async function revealSelectedRepository() {
     tags: tags.filter((tag) => supportedTags.has(discoveryTagKey(tag))),
     includeArchived: includeArchived || repository.archived,
   }
-  await nextTick()
-  detailsDialog.value?.focusHeading()
 }
 
 const labelStyle = computed(() => {
@@ -434,9 +389,9 @@ onMounted(async () => {
       host,
       lifetime.signal,
       {
-        selectNode(node, origin) {
+        selectNode(node) {
           if (!selectedRepositoryId.value && results.value?.matchingIds.has(node.id)) {
-            openRepository(node.id, undefined, origin)
+            openRepository(node.id)
           }
         },
         focusCategory() {
@@ -595,18 +550,11 @@ onBeforeUnmount(() => {
     </section>
 
     <RepositoryDetailsDialog
-      v-if="selectedDetails"
-      ref="detailsDialog"
-      :details="selectedDetails"
-      :accent="dialogAccent"
-      :origin="dialogOrigin"
+      v-if="selectedRepository"
+      :repository="selectedRepository"
       :outside-results="mapSelectedId === undefined"
-      :can-focus="status === 'ready'"
-      :repository-href="repositoryHref"
-      @select="openRepository"
-      @close="closeRepository()"
+      @close="closeRepository"
       @reveal="revealSelectedRepository"
-      @focus="focusRepositoryOnMap"
     />
   </main>
 </template>

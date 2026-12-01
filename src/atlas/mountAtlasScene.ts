@@ -19,14 +19,8 @@ export interface NodeHoverTarget {
   anchor: NodeAnchor
 }
 
-export interface NodeActivationOrigin {
-  x: number
-  y: number
-  radius?: number
-}
-
 interface AtlasSceneCallbacks {
-  selectNode: (node: AtlasSceneNode, origin?: NodeActivationOrigin) => void
+  selectNode: (node: AtlasSceneNode) => void
   positionLabel: (anchor: NodeAnchor | null) => void
   hoverNode?: (target: NodeHoverTarget | null, immediate?: boolean) => void
   focusCategory?: (id: string) => void
@@ -534,19 +528,6 @@ export async function mountAtlasScene(
       callbacks.positionLabel(anchorForNode(selectedNode, app.canvas.getBoundingClientRect()))
     }
 
-    function activationOrigin(node: AtlasSceneNode): NodeActivationOrigin | undefined {
-      const bounds = app.canvas.getBoundingClientRect()
-      const anchor = anchorForNode(node, bounds)
-      if (!anchor) return undefined
-
-      const x = bounds.left + anchor.x
-      const y = bounds.top + anchor.y
-      if (x < 0 || y < 0 || x >= window.innerWidth || y >= window.innerHeight) return undefined
-
-      const radius = (node.radius * camera.scale.x * bounds.width) / app.screen.width
-      return { x, y, radius }
-    }
-
     const layout = () => {
       const { width, height, resolution } = measureHost(host)
       if (width < 2 || height < 2) return
@@ -609,7 +590,7 @@ export async function mountAtlasScene(
         id === undefined &&
         previousNode &&
         matchingIds.has(previousNode.id) &&
-        activationOrigin(previousNode)
+        anchorForNode(previousNode, app.canvas.getBoundingClientRect())
       ) {
         stars.fadeSelection(previousNode.id)
       }
@@ -629,8 +610,7 @@ export async function mountAtlasScene(
             return
           }
           cancelFocus()
-          const origin = activationOrigin(target.node)
-          callbacks.selectNode(target.node, origin)
+          callbacks.selectNode(target.node)
           setSelection(target.node.id)
         },
       })

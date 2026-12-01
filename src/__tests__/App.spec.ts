@@ -2,7 +2,6 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../App.vue'
 import NebulaSky from '../components/NebulaSky.vue'
-import RepositoryDetailsDialog from '../components/RepositoryDetailsDialog.vue'
 import generatedAtlas from '../generated/atlas.json'
 import { createAtlasSceneModel } from '../atlas/createAtlasSceneModel'
 import { mountAtlasScene, type AtlasSceneSelection } from '../atlas/mountAtlasScene'
@@ -245,7 +244,7 @@ describe('RepoAtlas', () => {
     expect(setSearchCandidate).toHaveBeenLastCalledWith('vite')
     expect(wrapper.get('.cosmic-search__candidate').text()).toBe('vitejs/vite')
     await input.trigger('keydown', { key: 'Enter' })
-    expect(wrapper.get('dialog[open] h2').text()).toBe('vitejs/vite')
+    expect(wrapper.get('dialog[open] h2').attributes('aria-label')).toBe('vitejs/vite')
     expect(focusNode).not.toHaveBeenCalled()
 
     await wrapper.get('dialog header button').trigger('click')
@@ -435,7 +434,7 @@ describe('RepoAtlas', () => {
     expect(label.attributes('data-node-id')).toBe('vue')
     expect(label.attributes('style')).toContain('--anchor-x: 120px')
     expect(wrapper.find('[data-repository-id="vue"]').exists()).toBe(false)
-    expect(wrapper.get('dialog[open] h2').text()).toBe('vuejs/core')
+    expect(wrapper.get('dialog[open] h2').attributes('aria-label')).toBe('vuejs/core')
     expect(wrapper.get('dialog a').attributes('href')).toBe('https://github.com/vuejs/core')
 
     callbacks.positionLabel({ x: 75, y: 40, width: 400, height: 300 })
@@ -445,7 +444,7 @@ describe('RepoAtlas', () => {
     callbacks.positionLabel(null)
     await wrapper.vm.$nextTick()
     expect(wrapper.find('.atlas-node-label').exists()).toBe(false)
-    expect(wrapper.get('dialog[open] h2').text()).toBe('vuejs/core')
+    expect(wrapper.get('dialog[open] h2').attributes('aria-label')).toBe('vuejs/core')
     wrapper.unmount()
   })
 
@@ -468,16 +467,17 @@ describe('RepoAtlas', () => {
     expect(setInputEnabled).toHaveBeenCalledExactlyOnceWith(false)
     const dialog = wrapper.get('dialog[open]')
     const title = dialog.get('h2')
-    expect(title.text()).toBe('vitejs/vite')
+    expect(title.attributes('aria-label')).toBe('vitejs/vite')
     expect(dialog.attributes('aria-labelledby')).toBe(title.attributes('id'))
-    expect(dialog.get('.repository-dialog__purpose').text()).toBe(
-      fixture.repositories.find(({ id }) => id === 'vite')?.purpose,
+    expect(dialog.get('.repository-dialog__description').text()).toBe(
+      'Build and preview web projects.',
     )
-    expect(dialog.text()).toContain('Tools, Templates')
-    expect(dialog.text()).toContain('Related repositories')
+    expect(dialog.get('[aria-label="Topics"]').text()).toContain('build')
     const link = dialog.get('a')
-    expect(link.text()).toBe('Open on GitHub')
+    expect(link.attributes('aria-label')).toBe('Open vitejs/vite on GitHub')
     expect(link.attributes('href')).toBe('https://github.com/vitejs/vite')
+    expect(link.attributes('target')).toBe('_blank')
+    expect(link.attributes('rel')).toBe('noopener noreferrer')
     expect(document.activeElement).toBe(title.element)
 
     await dialog.get('header button').trigger('click')
@@ -529,8 +529,8 @@ describe('RepoAtlas', () => {
     wrapper.unmount()
   })
 
-  it('keeps selection details while excluded and reveals the repository with compatible filters', async () => {
-    const wrapper = mount(App)
+  it('keeps excluded profiles open and reveals them with compatible filters', async () => {
+    const wrapper = mount(App, { attachTo: document.body })
     await flushPromises()
     await showSearchResults(wrapper)
     await wrapper.get('[data-repository-id="vue"]').trigger('click')
@@ -540,27 +540,28 @@ describe('RepoAtlas', () => {
     await wrapper.get('#atlas-search').setValue('vite')
 
     expect(wrapper.find('[data-repository-id="vue"]').exists()).toBe(false)
-    expect(wrapper.get('dialog[open] h2').text()).toBe('vuejs/core')
-    expect(wrapper.get('dialog[open]').text()).toContain('outside the current results')
-    expect(wrapper.get('dialog .repository-dialog__actions').text()).not.toContain('Focus in map')
+    expect(wrapper.get('dialog[open] h2').attributes('aria-label')).toBe('vuejs/core')
     expect(setSelection).toHaveBeenLastCalledWith(undefined)
+    expect(setInputEnabled).toHaveBeenLastCalledWith(false)
 
-    const reveal = wrapper.findAll('button').find((button) => button.text() === 'Show in results')
-    if (!reveal) throw new Error('Missing reveal button')
-    await reveal.trigger('click')
+    const recovery = wrapper.get('.repository-dialog__outside-results')
+    expect(recovery.text()).toContain('outside the current results')
+    await recovery.get('button').trigger('click')
+    expect(wrapper.find('.repository-dialog__outside-results').exists()).toBe(false)
     expect(wrapper.get<HTMLInputElement>('#atlas-search').element.value).toBe('')
     expect(wrapper.get('[data-repository-id="vue"]').attributes('aria-pressed')).toBe('true')
     expect(starred.get<HTMLInputElement>('input').element.checked).toBe(true)
     expect(setSelection).toHaveBeenLastCalledWith('vue')
+    expect(document.activeElement).toBe(wrapper.get('dialog h2').element)
     wrapper.unmount()
   })
 
   it('renders authored metadata as text', async () => {
-    const purpose = '<em>Curated purpose</em>'
+    const description = '<em>Curated description</em>'
     const model = createScene({
       ...fixture,
       repositories: fixture.repositories.map((repo) =>
-        repo.id === 'vue' ? { ...repo, purpose } : repo,
+        repo.id === 'vue' ? { ...repo, description } : repo,
       ),
     })
     createModel.mockReturnValueOnce(model)
@@ -569,7 +570,7 @@ describe('RepoAtlas', () => {
     await showSearchResults(wrapper)
     await wrapper.get('[data-repository-id="vue"]').trigger('click')
 
-    expect(wrapper.get('.repository-dialog__purpose').text()).toBe(purpose)
+    expect(wrapper.get('.repository-dialog__description').text()).toBe(description)
     expect(wrapper.find('dialog em').exists()).toBe(false)
     wrapper.unmount()
   })
@@ -603,7 +604,7 @@ describe('RepoAtlas', () => {
       await wrapper.get('[data-repository-id="vue"]').trigger('click')
       await wrapper.get('[data-repository-id="vite"]').trigger('click')
       expect(wrapper.findAll('dialog[open]')).toHaveLength(1)
-      expect(wrapper.get('dialog[open] h2').text()).toBe('vitejs/vite')
+      expect(wrapper.get('dialog[open] h2').attributes('aria-label')).toBe('vitejs/vite')
       expect(setSelection).not.toHaveBeenCalled()
       if (unmount) wrapper.unmount()
 
@@ -640,7 +641,7 @@ describe('RepoAtlas', () => {
     await flushPromises()
     expect(setMatchingIds).toHaveBeenCalledExactlyOnceWith(new Set(['vite']))
     expect(focusNode).not.toHaveBeenCalled()
-    expect(wrapper.get('dialog[open] h2').text()).toBe('vuejs/core')
+    expect(wrapper.get('dialog[open] h2').attributes('aria-label')).toBe('vuejs/core')
 
     await wrapper.get('#atlas-search').setValue('https://github.com/vuejs/core')
     expect(setMatchingIds).toHaveBeenLastCalledWith(new Set(['vue']))
@@ -665,30 +666,6 @@ describe('RepoAtlas', () => {
     wrapper.unmount()
   })
 
-  it('closes details before focusing the map and preserves the highlight through reset', async () => {
-    const wrapper = mount(App, { attachTo: document.body })
-    await flushPromises()
-    await showSearchResults(wrapper)
-
-    await wrapper.get('[data-repository-id="vite"]').trigger('click')
-    expect(focusNode).not.toHaveBeenCalled()
-    const focus = wrapper.get('dialog[open] .repository-dialog__actions button')
-    expect(focus.text()).toBe('Focus in map')
-    focusNode.mockImplementationOnce(() => {
-      expect(wrapper.find('dialog').exists()).toBe(false)
-      expect(setInputEnabled).toHaveBeenLastCalledWith(true)
-    })
-    await focus.trigger('click')
-    await flushPromises()
-    expect(focusNode).toHaveBeenCalledExactlyOnceWith('vite')
-    expect(document.activeElement).toBe(wrapper.get('[aria-label="Repository map"]').element)
-
-    await wrapper.get('.atlas-map').trigger('keydown', { key: 'Home' })
-    expect(resetView).toHaveBeenCalledOnce()
-    expect(setSelection).toHaveBeenLastCalledWith('vite')
-    wrapper.unmount()
-  })
-
   it('opens a direct repository link immediately and honors route changes during scene initialization', async () => {
     window.history.replaceState(null, '', '/RepoAtlas/#repo/vue')
     let finish!: (selection: AtlasSceneSelection) => void
@@ -700,14 +677,14 @@ describe('RepoAtlas', () => {
 
     const wrapper = mount(App)
     await flushPromises()
-    expect(wrapper.get('dialog[open] h2').text()).toBe('vuejs/core')
+    expect(wrapper.get('dialog[open] h2').attributes('aria-label')).toBe('vuejs/core')
     const original = wrapper.get('dialog').element
     expect(focusNode).not.toHaveBeenCalled()
 
     window.history.pushState(null, '', '#repo/vite')
     window.dispatchEvent(new PopStateEvent('popstate'))
     await wrapper.vm.$nextTick()
-    expect(wrapper.get('dialog[open] h2').text()).toBe('vitejs/vite')
+    expect(wrapper.get('dialog[open] h2').attributes('aria-label')).toBe('vitejs/vite')
     expect(wrapper.get('dialog').element).toBe(original)
 
     finish(sceneHandle)
@@ -721,28 +698,6 @@ describe('RepoAtlas', () => {
     expect(window.location.pathname).toBe('/RepoAtlas/')
     expect(window.location.hash).toBe('')
     expect(window.history.length).toBe(historyLength)
-    wrapper.unmount()
-  })
-
-  it('consumes a star click origin once without reusing it for the next history route', async () => {
-    const wrapper = mount(App)
-    await flushPromises()
-    const call = mountScene.mock.lastCall
-    const node = call?.[3].nodes.find(({ id }) => id === 'vue')
-    if (!call || !node) throw new Error('Missing Vue node callback')
-    const origin = { x: 120, y: 84, radius: 8 }
-
-    call[2].selectNode(node, origin)
-    await wrapper.vm.$nextTick()
-    const details = wrapper.getComponent(RepositoryDetailsDialog)
-    expect(details.props('origin')).toEqual(origin)
-    expect(details.props('accent')).toMatch(/^#[0-9a-f]{6}$/i)
-
-    window.history.pushState(null, '', '#repo/vite')
-    window.dispatchEvent(new PopStateEvent('popstate'))
-    await wrapper.vm.$nextTick()
-    expect(details.props('details').repository.id).toBe('vite')
-    expect(details.props('origin')).toBeUndefined()
     wrapper.unmount()
   })
 
@@ -760,61 +715,34 @@ describe('RepoAtlas', () => {
     await showSearchResults(wrapper)
 
     await wrapper.get('[data-repository-id="vite"]').trigger('click')
-    expect(wrapper.get('dialog[open] h2').text()).toBe('vitejs/vite')
+    expect(wrapper.get('dialog[open] h2').attributes('aria-label')).toBe('vitejs/vite')
     expect(wrapper.find('.atlas-link-error').exists()).toBe(false)
     expect(window.location.hash).toBe('#repo/vite')
     wrapper.unmount()
   })
 
-  it('follows a related repository in the same dialog without changing filters', async () => {
-    const wrapper = mount(App)
-    await flushPromises()
-    await showSearchResults(wrapper)
-    await wrapper.get('#atlas-search').setValue('https://github.com/vuejs/core')
-    await wrapper.get('[data-repository-id="vue"]').trigger('click')
-    const original = wrapper.get('dialog').element
-    const relation = wrapper.get('dialog .repository-dialog__relationships a')
-    expect(new URL(relation.attributes('href') ?? '').hash).toBe('#repo/vite')
-
-    await relation.trigger('click')
-    expect(wrapper.get('dialog').element).toBe(original)
-    expect(wrapper.get('dialog[open] h2').text()).toBe('vitejs/vite')
-    expect(window.location.hash).toBe('#repo/vite')
-    expect(wrapper.get<HTMLInputElement>('#atlas-search').element.value).toBe(
-      'https://github.com/vuejs/core',
-    )
-    expect(wrapper.get('dialog').text()).toContain('outside the current results')
-    expect(focusNode).not.toHaveBeenCalled()
-    wrapper.unmount()
-  })
-
-  it('copies the current links and exposes a selectable URL when the clipboard is unavailable', async () => {
+  it('copies the current GitHub link and ignores results from a previous repository', async () => {
     window.history.replaceState(null, '', '/RepoAtlas/#repo/vue')
     const wrapper = mount(App, { attachTo: document.body })
     await flushPromises()
     const writeText = vi.fn<(url: string) => Promise<void>>().mockResolvedValue(undefined)
     vi.stubGlobal('navigator', { clipboard: { writeText } })
-    const button = (label: string) => {
-      const match = wrapper.findAll('dialog button').find((control) => control.text() === label)
-      if (!match) throw new Error('Missing copy button ' + label)
-      return match
-    }
+    const title = () => wrapper.get('dialog[open] h2 button')
+    const status = () => wrapper.get('dialog [role="status"]')
 
-    expect(button('Share').attributes('aria-expanded')).toBe('false')
-    expect(button('Copy atlas link').isVisible()).toBe(false)
-    await button('Share').trigger('click')
-    expect(button('Share').attributes('aria-expanded')).toBe('true')
-    expect(button('Copy atlas link').isVisible()).toBe(true)
-    await button('Copy atlas link').trigger('click')
-    expect(writeText).toHaveBeenLastCalledWith(window.location.origin + '/RepoAtlas/#repo/vue')
-    expect(wrapper.get('.repository-dialog__copy-status').text()).toBe('Atlas link copied.')
+    await title().trigger('click')
+    await flushPromises()
+    expect(writeText).toHaveBeenLastCalledWith('https://github.com/vuejs/core')
+    expect(document.activeElement).toBe(title().element)
+    expect(status().text()).toBe('Saved to clipboard')
 
     vi.stubGlobal('navigator', {})
-    await button('Copy GitHub URL').trigger('click')
+    await title().trigger('click')
     await flushPromises()
-    const field = wrapper.get<HTMLInputElement>('input[aria-label="URL to copy"]').element
+    const field = wrapper.get<HTMLInputElement>('dialog input[readonly]').element
     expect(field.value).toBe('https://github.com/vuejs/core')
     expect(document.activeElement).toBe(field)
+    expect(field.selectionStart).toBe(0)
     expect(field.selectionEnd).toBe(field.value.length)
 
     let reject!: () => void
@@ -824,15 +752,17 @@ describe('RepoAtlas', () => {
       }),
     )
     vi.stubGlobal('navigator', { clipboard: { writeText } })
-    await button('Copy atlas link').trigger('click')
-    await wrapper.get('.repository-dialog__relationships a').trigger('click')
+    await title().trigger('click')
+    window.history.pushState(null, '', '#repo/vite')
+    window.dispatchEvent(new PopStateEvent('popstate'))
+    await wrapper.vm.$nextTick()
+    const nextHeading = wrapper.get('dialog[open] h2')
     reject()
     await flushPromises()
-    expect(wrapper.get('dialog[open] h2').text()).toBe('vitejs/vite')
-    expect(wrapper.find('input[aria-label="URL to copy"]').exists()).toBe(false)
-    expect(wrapper.get('.repository-dialog__copy-status').text()).toBe('')
-    expect(button('Share').attributes('aria-expanded')).toBe('false')
-    expect(button('Copy atlas link').isVisible()).toBe(false)
+    expect(nextHeading.attributes('aria-label')).toBe('vitejs/vite')
+    expect(document.activeElement).toBe(nextHeading.element)
+    expect(wrapper.find('dialog input[readonly]').exists()).toBe(false)
+    expect(status().text()).toBe('')
     wrapper.unmount()
   })
 
