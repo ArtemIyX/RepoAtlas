@@ -37,11 +37,13 @@ npm run dev
 
 ### Use the map
 
-Search by repository name, owner/name, GitHub URL, or what you need to do. Choose a result to see its purpose and **Open on GitHub** link. The search, filters, results, and details also work when WebGL is unavailable.
+Search by repository name, owner/name, GitHub URL, or what you need to do. Choose a result or tap a matching map node to open the repository dialog. Follow a related project, open it on GitHub, or copy its GitHub URL or atlas link. Search, filters, details, and sharing work when WebGL is unavailable.
 
 Category filters include primary and secondary memberships. Repositories match any selected category, any selected provenance flag, and all selected tags. Every active filter group must match. Starred status is independent of origin. Enable **Include archived** to search archived entries. The counts show matching repositories out of the full catalog or category.
 
-Select a result to focus the map, or click or tap a matching node. Excluded nodes and their connections dim in place. If a selected repository leaves the results, its details stay open and **Show in results** clears the constraints that exclude it. Drag to pan, scroll or pinch to zoom, and use **Reset map view** to return to the overview. Focus moves immediately when your system requests reduced motion.
+Excluded nodes and their connections dim in place. A related project or shared link can open an excluded repository. **Show in results** clears the constraints that exclude it. **Focus in map** closes the dialog and moves the camera to a visible repository. Drag to pan, scroll or pinch to zoom, and use **Reset map view** to return to the overview. Focus moves immediately when your system requests reduced motion.
+
+An atlas link opens the repository directly, for example `/RepoAtlas/#repo/vue-router`. Back and Forward revisit repository details from the current browser history. Close or Escape returns to the overview. If clipboard access fails, the dialog displays a selectable URL.
 
 ### Author the catalog
 
@@ -87,7 +89,7 @@ npm run preview -- --base /RepoAtlas/
 
 The build produces `dist/` with the map and its local catalog. GitHub API calls are outside the build and runtime. **Open on GitHub** is a regular navigation link.
 
-In the Pages preview, search for `dev server` and check that Vite ranks in the first three results. Try selecting it with the keyboard, excluding and revealing it, interrupting map focus by dragging, and resetting the view. Repeat the search on a narrow viewport with WebGL disabled and check that the details and GitHub link remain available.
+In the Pages preview, open `/RepoAtlas/#repo/vue-router`. Follow its **Depends on** link to Vue. Use Back and Forward, copy an atlas link, and open the copy in a new tab. Check that Escape returns focus to the result or search field. Search for `dev server` and check that Vite ranks in the first three results. Try **Focus in map**, interrupt the camera by dragging, and reset the view. Repeat the shared link journey on a narrow viewport with WebGL disabled. To check the copy fallback, deny clipboard access and verify that the dialog shows a selectable URL.
 
 The discovery performance check uses the seeded `benchmark` fixture below (1,000 repositories, seed 42) in a disposable copy. In the production preview, time the browser from the search input event to the next frame after the ranked results and count update. After 12 warmups, measure 60 samples across broad, multi-token, exact, pasted GitHub URL, and zero-result queries. The measured p95 was 92.9 ms against a 100 ms target on Windows x64, Ryzen 9 9950X3D, Node 24.18.0, and Chromium 159 with SwiftShader.
 
