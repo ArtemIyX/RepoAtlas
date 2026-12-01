@@ -13,8 +13,12 @@ const props = defineProps<{
   tags: readonly string[]
   results: ReturnType<typeof filterRepositories>
   selectedId?: string
+  categoryFocusAvailability?: ReadonlyMap<string, boolean>
 }>()
-const emit = defineEmits<{ select: [id: string, opener: HTMLButtonElement] }>()
+const emit = defineEmits<{
+  select: [id: string, opener: HTMLButtonElement]
+  focusCategory: [id: string]
+}>()
 const query = defineModel<string>('query', { required: true })
 const filters = defineModel<DiscoveryFilters>('filters', { required: true })
 const searchInput = ref<HTMLInputElement | null>(null)
@@ -125,10 +129,22 @@ defineExpose({ focusResult })
             />
             {{ category.name }}
           </label>
-          <span :id="`atlas-category-count-${category.id}`" class="discovery-category-count">
-            {{ results.categoryCounts.get(category.id)?.matched ?? 0 }} /
-            {{ results.categoryCounts.get(category.id)?.total ?? 0 }}
-          </span>
+          <div class="discovery-category-actions">
+            <span :id="`atlas-category-count-${category.id}`" class="discovery-category-count">
+              {{ results.categoryCounts.get(category.id)?.matched ?? 0 }} /
+              {{ results.categoryCounts.get(category.id)?.total ?? 0 }}
+            </span>
+            <button
+              v-if="categoryFocusAvailability?.has(category.id)"
+              type="button"
+              class="discovery-category-focus"
+              :aria-label="`Focus ${category.name} on map`"
+              :disabled="!categoryFocusAvailability.get(category.id)"
+              @click="emit('focusCategory', category.id)"
+            >
+              Focus
+            </button>
+          </div>
         </div>
       </fieldset>
       <fieldset>
@@ -318,6 +334,26 @@ label.discovery-checkbox {
   margin: 0;
   accent-color: var(--atlas-focus);
   color-scheme: dark;
+}
+
+.discovery-category-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.discovery-category-focus {
+  padding-inline: 0.5rem;
+}
+
+.discovery-category-focus:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.discovery-category-focus:disabled:hover {
+  border-color: var(--atlas-control-border);
 }
 
 .discovery-category-count {

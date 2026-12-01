@@ -93,6 +93,7 @@ const createModel = vi.mocked(createAtlasSceneModel)
 const setSelection = vi.fn<AtlasSceneSelection['setSelection']>()
 const setMatchingIds = vi.fn<AtlasSceneSelection['setMatchingIds']>()
 const focusNode = vi.fn<AtlasSceneSelection['focusNode']>()
+const focusCategory = vi.fn<AtlasSceneSelection['focusCategory']>()
 const cancelFocus = vi.fn<AtlasSceneSelection['cancelFocus']>()
 const resetView = vi.fn<AtlasSceneSelection['resetView']>()
 const setInputEnabled = vi.fn<AtlasSceneSelection['setInputEnabled']>()
@@ -102,6 +103,7 @@ const sceneHandle = {
   setSelection,
   setMatchingIds,
   focusNode,
+  focusCategory,
   cancelFocus,
   resetView,
   setInputEnabled,
@@ -168,6 +170,11 @@ describe('RepoAtlas', () => {
     setSelection.mockReset()
     setMatchingIds.mockReset()
     focusNode.mockReset()
+    focusCategory.mockReset()
+    focusCategory.mockImplementation((id) => {
+      mountScene.mock.lastCall?.[2].focusCategory?.(id)
+      return true
+    })
     cancelFocus.mockReset()
     setInputEnabled.mockReset()
     setSearchCandidate.mockReset()
@@ -207,6 +214,63 @@ describe('RepoAtlas', () => {
     expect(setHoverEnabled).toHaveBeenLastCalledWith(true)
     await map.trigger('keydown', { key: ' ' })
     expect(resetView).toHaveBeenCalledOnce()
+    wrapper.unmount()
+  })
+
+  it('focuses a matching category without changing the query, filters, or route', async () => {
+    const wrapper = mount(App, { attachTo: document.body })
+    await flushPromises()
+    await showSearchResults(wrapper)
+    const categoryFocus = wrapper.get<HTMLButtonElement>('[aria-label="Focus Tools on map"]')
+    expect(wrapper.find('[aria-label="Focus Templates on map"]').exists()).toBe(false)
+    expect(categoryFocus.element.disabled).toBe(false)
+
+    const box = wrapper.get<HTMLInputElement>(
+      'input[aria-describedby="atlas-category-count-tools"]',
+    )
+    await box.setValue(true)
+    await wrapper.get('#atlas-search').setValue('impossible query zxjq')
+    expect(categoryFocus.element.disabled).toBe(true)
+    await wrapper.get('#atlas-search').setValue('https://github.com/vitejs/vite')
+    expect(categoryFocus.element.disabled).toBe(false)
+
+    const originalLocation = window.location.href
+    categoryFocus.element.focus()
+    await categoryFocus.trigger('click', { detail: 0 })
+    expect(focusCategory).toHaveBeenCalledExactlyOnceWith('tools')
+    expect(wrapper.find('#cosmic-search-input').exists()).toBe(false)
+    expect(wrapper.find('dialog').exists()).toBe(false)
+    expect(window.location.href).toBe(originalLocation)
+    expect(document.activeElement).toBe(wrapper.get('.atlas-map').element)
+
+    await showSearchResults(wrapper)
+    expect(wrapper.get<HTMLInputElement>('#atlas-search').element.value).toBe(
+      'https://github.com/vitejs/vite',
+    )
+    expect(
+      wrapper.get<HTMLInputElement>('input[aria-describedby="atlas-category-count-tools"]').element
+        .checked,
+    ).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('clears a transient repository highlight when the renderer accepts a category click', async () => {
+    const wrapper = mount(App, { attachTo: document.body })
+    await flushPromises()
+    await wrapper.get('.atlas-search-entry').trigger('click')
+    await wrapper.get('#cosmic-search-input').setValue('https://github.com/vitejs/vite')
+    const focusResult = wrapper
+      .findAll('button')
+      .find((control) => control.text() === 'Focus in map')
+    if (!focusResult) throw new Error('Missing repository focus control')
+    await focusResult.trigger('click')
+    expect(setSelection).toHaveBeenLastCalledWith('vite')
+
+    const originalLocation = window.location.href
+    mountScene.mock.lastCall?.[2].focusCategory?.('tools')
+    expect(setSelection).toHaveBeenLastCalledWith(undefined)
+    expect(window.location.href).toBe(originalLocation)
+    expect(wrapper.find('dialog').exists()).toBe(false)
     wrapper.unmount()
   })
 
@@ -309,6 +373,7 @@ describe('RepoAtlas', () => {
     await flushPromises()
     expect(wrapper.get('[role="alert"]').text()).toContain('The map renderer could not start')
     expect(wrapper.find('.atlas-status[role="status"]').exists()).toBe(false)
+    expect(wrapper.find('[aria-label="Focus Tools on map"]').exists()).toBe(false)
     wrapper.unmount()
   })
 

@@ -55,6 +55,18 @@ watch(
     if (ids) sceneSelection?.setMatchingIds(ids)
   },
 )
+const categoryFocusAvailability = computed(() => {
+  const regions = model.value?.scene.regions
+  const matchingIds = results.value?.matchingIds
+  if (status.value !== 'ready' || !regions || !matchingIds) return undefined
+
+  return new Map(
+    regions.map(({ id, memberIds }) => [
+      id,
+      memberIds.some((memberId) => matchingIds.has(memberId)),
+    ]),
+  )
+})
 const tags = computed(() => {
   const labels = new Map<string, string>()
   for (const repository of model.value?.repositories ?? []) {
@@ -190,6 +202,12 @@ function focusMapTarget(id?: string) {
   }
   focusedRepositoryId.value = id
   sceneSelection.focusNode(id)
+}
+
+function focusCategory(id: string) {
+  if (!sceneSelection?.focusCategory(id)) return
+  searchOpen.value = false
+  focusMapRegion()
 }
 
 function handleShortcuts(event: KeyboardEvent) {
@@ -371,6 +389,9 @@ onMounted(async () => {
             openRepository(node.id)
           }
         },
+        focusCategory() {
+          focusedRepositoryId.value = undefined
+        },
         positionLabel(position) {
           anchor.value = mapSelectedId.value ? position : null
         },
@@ -452,8 +473,10 @@ onBeforeUnmount(() => {
         <span class="atlas-keyboard-hint">Type to search</span>
         <span class="atlas-touch-hint">Search</span>
       </button>
-      <span class="atlas-keyboard-hint">Click a star · Drag to pan · Scroll to zoom</span>
-      <span class="atlas-touch-hint">Tap a star · Drag · Pinch</span>
+      <span class="atlas-keyboard-hint"
+        >Click stars or overview regions · Drag to pan · Scroll to zoom</span
+      >
+      <span class="atlas-touch-hint">Tap stars or overview regions · Drag · Pinch</span>
       <span v-if="hasSearchScope" class="atlas-scope">
         {{ results?.matched ?? 0 }} matching
         <button class="atlas-search-entry" type="button" @click="clearSearch">Clear search</button>
@@ -481,7 +504,9 @@ onBeforeUnmount(() => {
         :categories="model.categories"
         :tags="tags"
         :selected-id="selectedRepositoryId ?? focusedRepositoryId"
+        :category-focus-availability="categoryFocusAvailability"
         @select="selectFromList"
+        @focus-category="focusCategory"
       />
     </CosmicSearch>
 

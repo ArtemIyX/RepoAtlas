@@ -1,9 +1,11 @@
-import { Application, Graphics, Text, UPDATE_PRIORITY, type Texture, type Ticker } from 'pixi.js'
+import { Application, Graphics, UPDATE_PRIORITY, type Texture, type Ticker } from 'pixi.js'
 import { Viewport } from 'pixi-viewport'
-import { getAtlasFraming } from './atlasCamera'
+import { getAtlasCategoryFraming, getAtlasFraming, isAtlasOverviewScale } from './atlasCamera'
 import { bindAtlasInput, dragThreshold } from './bindAtlasInput'
+import { createCosmicConnections } from './cosmicConnections'
+import { createCosmicRegions } from './cosmicRegions'
 import { createCosmicStars } from './cosmicStars'
-import type { AtlasSceneData, AtlasSceneNode } from './createAtlasSceneModel'
+import type { AtlasSceneData, AtlasSceneNode, AtlasSceneRegion } from './createAtlasSceneModel'
 
 export interface NodeAnchor {
   x: number
@@ -21,6 +23,7 @@ interface AtlasSceneCallbacks {
   selectNode: (node: AtlasSceneNode) => void
   positionLabel: (anchor: NodeAnchor | null) => void
   hoverNode?: (target: NodeHoverTarget | null, immediate?: boolean) => void
+  focusCategory?: (id: string) => void
 }
 
 export interface AtlasSceneSelection {
@@ -30,8 +33,18 @@ export interface AtlasSceneSelection {
   setHoverEnabled(enabled: boolean): void
   setSearchCandidate(id: string | undefined): void
   focusNode(id: string): void
+  focusCategory(id: string): boolean
   cancelFocus(): void
   resetView(): void
+}
+
+type MapHit = { id: string; node: AtlasSceneNode } | { id: string; region: AtlasSceneRegion }
+
+interface CameraFocus {
+  kind: 'repository' | 'category'
+  id: string
+  center: { x: number; y: number }
+  scale: number
 }
 
 const excludedAlpha = 0.18
@@ -76,7 +89,7 @@ export async function mountAtlasScene(
     })
     signal.throwIfAborted()
 
-    const framing = getAtlasFraming(scene.bounds, app.screen.width, app.screen.height)
+    let framing = getAtlasFraming(scene.bounds, app.screen.width, app.screen.height)
     const camera = new Viewport({
       screenWidth: app.screen.width,
       screenHeight: app.screen.height,
@@ -90,18 +103,22 @@ export async function mountAtlasScene(
     viewport = camera
     app.stage.addChild(camera)
 
-    const regions = new Graphics()
-    camera.addChild(regions)
+    function bakeTexture(target: Graphics) {
+      const texture = app.renderer.generateTexture({ target, resolution: 2, antialias: true })
+      generatedTextures.push(texture)
+      return texture
+    }
+
+    const regions = createCosmicRegions(camera, scene.regions, bakeTexture)
+    const regionsById = new Map(scene.regions.map((region) => [region.id, region]))
+    const regionByMember = new Map<string, AtlasSceneRegion>()
     for (const region of scene.regions) {
-      regions
-        .circle(region.x, region.y, region.radius)
-        .fill({ color: region.color, alpha: 0.075 })
-        .stroke({ color: region.color, alpha: 0.25, width: 1.2 })
+      for (const id of region.memberIds) regionByMember.set(id, region)
     }
 
     const nodesById = new Map(scene.nodes.map((node) => [node.id, node]))
-    const connections = new Graphics()
-    const matchingConnections = new Graphics()
+    const connections = new Graphics({ label: 'Base connections' })
+    const matchingConnections = new Graphics({ label: 'Matching connections' })
     camera.addChild(connections, matchingConnections)
 
     function drawConnections(
@@ -115,35 +132,14 @@ export async function mountAtlasScene(
         const to = nodesById.get(edge.target)
         if (from && to) graphics.moveTo(from.x, from.y).lineTo(to.x, to.y)
       }
-      graphics.stroke({ color: 0x7187ac, width: 1.4, alpha: 0.55 })
+      graphics.stroke({ color: 0x7187ac, width: 1.2, alpha: 0.39 })
     }
     drawConnections(connections)
     matchingConnections.visible = false
 
-    for (const region of scene.regions) {
-      const label = new Text({
-        text: region.label,
-        style: {
-          fill: 0xe8edf8,
-          fontFamily: 'Space Mono, Consolas, monospace',
-          fontSize: 18,
-          fontWeight: '600',
-          align: 'center',
-          wordWrap: true,
-          wordWrapWidth: region.radius * 1.4,
-          breakWords: true,
-        },
-      })
-      label.anchor.set(0.5, 0)
-      label.position.set(region.x, region.y - region.radius + 10)
-      camera.addChild(label)
-    }
-
-    const stars = createCosmicStars(camera, scene.nodes, (target) => {
-      const texture = app.renderer.generateTexture({ target, resolution: 2, antialias: true })
-      generatedTextures.push(texture)
-      return texture
-    })
+    const connectionAccents = createCosmicConnections(camera, scene.edges, nodesById)
+    regions.addLabels(camera)
+    const stars = createCosmicStars(camera, scene.nodes, bakeTexture)
 
     const marks = new Graphics()
     const matchingMarks = new Graphics()
@@ -184,7 +180,8 @@ export async function mountAtlasScene(
 
     let selectedNode: AtlasSceneNode | undefined
     let matchingIds: ReadonlySet<string> = new Set(nodesById.keys())
-    let focusTarget: string | undefined
+    let focusTarget: CameraFocus | undefined
+    let focusedRegion: AtlasSceneRegion | undefined
     const motionPreference = window.matchMedia?.('(prefers-reduced-motion: reduce)')
     const coarsePointer = window.matchMedia?.('(pointer: coarse)')
     const offscreenCue = new Graphics()
@@ -229,13 +226,24 @@ export async function mountAtlasScene(
       offscreenCue.visible = true
     }
 
+    function syncRelationshipAndRegionAccents() {
+      const selectedId =
+        selectedNode && matchingIds.has(selectedNode.id) ? selectedNode.id : undefined
+      connectionAccents.setTargets(hovered?.id, selectedId)
+      const region = focusedRegion ?? (selectedId ? regionByMember.get(selectedId) : undefined)
+      regions.setSelected(region?.id, focusedRegion ? `category:${focusedRegion.id}` : selectedId)
+    }
+
     function clearPointer(immediate = false) {
       pointer = undefined
       pointerDirty = false
       stars.setNearby(noNearbyStars)
+      regions.setPointer(undefined)
+      app.canvas.style.cursor = ''
       if (hovered || immediate) {
         hovered = null
         stars.setHover(undefined)
+        syncRelationshipAndRegionAccents()
         callbacks.hoverNode?.(null, immediate)
       }
     }
@@ -274,6 +282,9 @@ export async function mountAtlasScene(
         const bounds = app.canvas.getBoundingClientRect()
         const { target, nearby } = inspectPointer(pointer.x, pointer.y, bounds, animated)
         stars.setNearby(nearby)
+        const world = worldAtPointer(pointer.x, pointer.y, bounds)
+        regions.setPointer(world)
+        app.canvas.style.cursor = target || categoryAt(world) ? 'pointer' : ''
         const anchor = target && anchorForNode(target, bounds)
         if (target && anchor) {
           if (
@@ -285,15 +296,20 @@ export async function mountAtlasScene(
           ) {
             hovered = { id: target.id, anchor }
             stars.setHover(target.id)
+            syncRelationshipAndRegionAccents()
             callbacks.hoverNode?.(hovered)
           }
         } else if (hovered) {
           hovered = null
           stars.setHover(undefined)
+          syncRelationshipAndRegionAccents()
           callbacks.hoverNode?.(null, false)
         }
       }
-      stars.draw(Math.min(ticker.deltaMS, 50), animated)
+      const delta = Math.min(ticker.deltaMS, 50)
+      regions.draw(delta, animated)
+      connectionAccents.draw(delta, animated)
+      stars.draw(delta, animated)
     }
 
     function cancelFocus() {
@@ -302,37 +318,65 @@ export async function mountAtlasScene(
       camera.plugins.remove('animate')
     }
 
-    function focusNode(id: string) {
-      if (signal.aborted || camera.pause) return
-      cancelFocus()
-      const node = nodesById.get(id)
-      if (!node || !matchingIds.has(id)) return
-      clearPointer(true)
+    function snapToFocus({ center, scale }: CameraFocus) {
+      camera.setZoom(scale).moveCenter(center)
+      camera.hitArea = camera.getVisibleBounds()
+      positionOffscreenCue()
+      updateSelectedPosition()
+    }
 
-      const { fitScale, maxScale } = getAtlasFraming(
-        scene.bounds,
-        app.screen.width,
-        app.screen.height,
-      )
-      const scale = Math.min(maxScale, Math.max(camera.scale.x, fitScale * 1.8, 14 / node.radius))
-      const position = { x: node.x, y: node.y }
+    function startFocus(target: CameraFocus) {
+      cancelFocus()
+      clearPointer(true)
       hasNavigated = true
       if (motionPreference?.matches) {
-        camera.setZoom(scale).moveCenter(position)
-        camera.hitArea = camera.getVisibleBounds()
-        updateSelectedPosition()
+        snapToFocus(target)
         return
       }
 
-      const center = camera.center
-      const travel = Math.hypot(center.x - node.x, center.y - node.y) * camera.scale.x
-      focusTarget = id
+      const { x, y } = camera.center
+      const travel = Math.hypot(x - target.center.x, y - target.center.y) * camera.scale.x
+      focusTarget = target
       camera.animate({
-        position,
-        scale,
+        position: target.center,
+        scale: target.scale,
         time: Math.min(750, 450 + travel * 0.4),
         ease: 'easeInOutCubic',
       })
+    }
+
+    function focusNode(id: string) {
+      if (signal.aborted || camera.pause) return
+      const node = nodesById.get(id)
+      if (!node || !matchingIds.has(id)) {
+        cancelFocus()
+        return
+      }
+      focusedRegion = undefined
+      const { fitScale, maxScale } = framing
+      const scale = Math.min(maxScale, Math.max(camera.scale.x, fitScale * 1.8, 14 / node.radius))
+      startFocus({ kind: 'repository', id, center: { x: node.x, y: node.y }, scale })
+    }
+
+    function hasMatchingMembers(region: AtlasSceneRegion) {
+      return region.memberIds.some((id) => matchingIds.has(id))
+    }
+
+    function focusCategory(id: string) {
+      if (signal.aborted || camera.pause) return false
+      const region = regionsById.get(id)
+      if (!region || !hasMatchingMembers(region)) return false
+      callbacks.focusCategory?.(id)
+      if (signal.aborted || camera.pause) return false
+      focusedRegion = region
+      const fit = getAtlasCategoryFraming(
+        region.bounds,
+        app.screen.width,
+        app.screen.height,
+        framing,
+      )
+      startFocus({ kind: 'category', id, ...fit })
+      return true
     }
 
     function finishFocus() {
@@ -341,14 +385,22 @@ export async function mountAtlasScene(
     }
 
     function handleMotionPreferenceChange() {
-      if (motionPreference?.matches && focusTarget !== undefined) focusNode(focusTarget)
+      if (motionPreference?.matches && focusTarget) {
+        const target = focusTarget
+        cancelFocus()
+        snapToFocus(target)
+      }
     }
 
     function setMatchingIds(ids: ReadonlySet<string>) {
       if (signal.aborted || ids === matchingIds) return
       const previous = matchingIds
       matchingIds = ids
-      if (focusTarget !== undefined && !ids.has(focusTarget)) cancelFocus()
+      if (focusTarget?.kind === 'repository' && !ids.has(focusTarget.id)) cancelFocus()
+      if (focusedRegion && !hasMatchingMembers(focusedRegion)) {
+        focusedRegion = undefined
+        if (focusTarget?.kind === 'category') cancelFocus()
+      }
       if (hovered && !ids.has(hovered.id)) clearPointer(true)
       if (pointer) pointerDirty = true
       let changed = false
@@ -362,6 +414,9 @@ export async function mountAtlasScene(
       }
       if (!changed) return
 
+      regions.setMatchingIds(ids)
+      connectionAccents.setMatchingIds(ids)
+      syncRelationshipAndRegionAccents()
       connections.alpha = marks.alpha = allMatch ? 1 : excludedAlpha
       matchingConnections.visible = matchingMarks.visible = !allMatch
       if (allMatch) {
@@ -430,8 +485,31 @@ export async function mountAtlasScene(
       return { target, nearby }
     }
 
-    function hitNode(clientX: number, clientY: number) {
-      return inspectPointer(clientX, clientY, app.canvas.getBoundingClientRect(), false).target
+    function worldAtPointer(clientX: number, clientY: number, bounds: DOMRect) {
+      const x = clientX - bounds.left
+      const y = clientY - bounds.top
+      if (x < 0 || y < 0 || x >= bounds.width || y >= bounds.height) return undefined
+      return camera.toWorld(
+        (x / bounds.width) * app.screen.width,
+        (y / bounds.height) * app.screen.height,
+      )
+    }
+
+    function categoryAt(point: { x: number; y: number } | undefined) {
+      if (!point || !isAtlasOverviewScale(camera.scale.x, framing.fitScale)) return undefined
+      return scene.regions.find((region) => {
+        const dx = point.x - region.x
+        const dy = point.y - region.y
+        return dx * dx + dy * dy <= region.radius ** 2 && hasMatchingMembers(region)
+      })
+    }
+
+    function hitMapTarget(clientX: number, clientY: number): MapHit | undefined {
+      const bounds = app.canvas.getBoundingClientRect()
+      const node = inspectPointer(clientX, clientY, bounds, false).target
+      if (node) return { id: `repository:${node.id}`, node }
+      const region = categoryAt(worldAtPointer(clientX, clientY, bounds))
+      return region ? { id: `category:${region.id}`, region } : undefined
     }
 
     function updateSelectionLabel() {
@@ -455,12 +533,8 @@ export async function mountAtlasScene(
       if (width < 2 || height < 2) return
       const center = camera.center
       const scale = camera.scale.x
-      const {
-        fitScale,
-        minScale,
-        maxScale,
-        center: overview,
-      } = getAtlasFraming(scene.bounds, width, height)
+      framing = getAtlasFraming(scene.bounds, width, height)
+      const { fitScale, minScale, maxScale, center: overview } = framing
       fitting = true
       try {
         if (
@@ -485,6 +559,7 @@ export async function mountAtlasScene(
     function resetView() {
       if (signal.aborted || camera.pause) return
       cancelFocus()
+      focusedRegion = undefined
       clearPointer(true)
       hasNavigated = false
       layout()
@@ -501,9 +576,16 @@ export async function mountAtlasScene(
     host.append(app.canvas)
     function setSelection(id: string | undefined) {
       if (signal.aborted) return
-      if (id !== focusTarget) cancelFocus()
+      if (
+        focusTarget &&
+        (focusTarget.kind === 'repository' ? id !== focusTarget.id : id !== selectedNode?.id)
+      ) {
+        cancelFocus()
+      }
       selectedNode = id === undefined ? undefined : nodesById.get(id)
+      if (selectedNode) focusedRegion = undefined
       stars.setSelected(selectedNode?.id)
+      syncRelationshipAndRegionAccents()
       updateSelectionLabel()
     }
 
@@ -512,11 +594,15 @@ export async function mountAtlasScene(
       // on resume prevents a press from before the dialog from continuing.
       camera.drag({ mouseButtons: 'left', wheel: false }).pinch().wheel({ trackpadPinch: true })
       return bindAtlasInput(app.canvas, {
-        hitNode,
-        selectNode(node) {
+        hitNode: hitMapTarget,
+        selectNode(target) {
+          if ('region' in target) {
+            focusCategory(target.region.id)
+            return
+          }
           cancelFocus()
-          callbacks.selectNode(node)
-          setSelection(node.id)
+          callbacks.selectNode(target.node)
+          setSelection(target.node.id)
         },
       })
     }
@@ -591,6 +677,7 @@ export async function mountAtlasScene(
       setHoverEnabled,
       setSearchCandidate,
       focusNode,
+      focusCategory,
       cancelFocus,
       resetView,
     }

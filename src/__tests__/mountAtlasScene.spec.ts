@@ -1,4 +1,4 @@
-import { Graphics, Point, Sprite, type Ticker } from 'pixi.js'
+import { EventBoundary, FederatedPointerEvent, Graphics, Point, Sprite, type Ticker } from 'pixi.js'
 import { Viewport } from 'pixi-viewport'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AtlasSceneData, AtlasSceneNode } from '../atlas/createAtlasSceneModel'
@@ -65,6 +65,9 @@ vi.mock('pixi-viewport', async () => {
     toScreen(x: number, y: number) {
       return { x, y }
     }
+    toWorld(x: number, y: number) {
+      return { x, y }
+    }
   }
 
   return { Viewport: TestViewport }
@@ -108,10 +111,21 @@ async function setup(reducedMotion = false, touchOnly = false) {
   const scene: AtlasSceneData = {
     bounds: { minX: 25, maxX: 375, minY: 25, maxY: 275 },
     nodes: [a, b, c],
-    regions: [],
+    regions: [
+      {
+        id: 'b',
+        label: 'Core maps',
+        x: 146,
+        y: 150,
+        radius: 64,
+        color: 0xff70ba,
+        bounds: { minX: 82, maxX: 210, minY: 86, maxY: 214 },
+        memberIds: ['a'],
+      },
+    ],
     edges: [
-      { source: a.id, target: c.id },
-      { source: b.id, target: c.id },
+      { source: a.id, target: c.id, direction: 'undirected' },
+      { source: b.id, target: c.id, direction: 'forward' },
     ],
   }
   const abort = new AbortController()
@@ -123,20 +137,21 @@ async function setup(reducedMotion = false, touchOnly = false) {
     selectNode: vi.fn<(node: AtlasSceneNode) => void>(),
     positionLabel: vi.fn<(anchor: NodeAnchor | null) => void>(),
     hoverNode: vi.fn<(target: NodeHoverTarget | null, immediate?: boolean) => void>(),
+    focusCategory: vi.fn<(id: string) => void>(),
   }
   const handle = await mountAtlasScene(host, abort.signal, callbacks, scene)
   const camera = captureCamera.mock.calls[0]![0]
   const canvas = host.querySelector('canvas')!
 
-  function pointer(type: string, clientX: number, pointerType = 'mouse') {
+  function pointer(type: string, clientX: number, pointerType = 'mouse', pointerId = 1) {
     canvas.dispatchEvent(
       new PointerEvent(type, {
         bubbles: true,
         clientX,
         clientY: 150,
-        pointerId: 1,
+        pointerId,
         pointerType,
-        isPrimary: true,
+        isPrimary: pointerId === 1,
       }),
     )
   }
@@ -147,6 +162,72 @@ async function setup(reducedMotion = false, touchOnly = false) {
 
   return { camera, callbacks, handle, pointer, abort, motionPreference, tick }
 }
+
+describe('category focus', () => {
+  it('gives stars priority and only activates overview regions without a drag or pinch', async () => {
+    const { camera, callbacks, pointer } = await setup()
+    pointer('pointerdown', 200)
+    pointer('pointerup', 200)
+    expect(callbacks.selectNode).toHaveBeenCalledWith(expect.objectContaining({ id: 'b' }))
+    expect(callbacks.focusCategory).not.toHaveBeenCalled()
+
+    pointer('pointerdown', 146)
+    pointer('pointermove', 174)
+    pointer('pointerup', 146)
+    pointer('pointerdown', 146, 'touch')
+    pointer('pointerdown', 155, 'touch', 2)
+    pointer('pointerup', 155, 'touch', 2)
+    pointer('pointerup', 146, 'touch')
+    expect(callbacks.focusCategory).not.toHaveBeenCalled()
+
+    pointer('pointerdown', 146, 'touch')
+    pointer('pointerup', 146, 'touch')
+    expect(callbacks.focusCategory).toHaveBeenCalledExactlyOnceWith('b')
+    expect(camera.animate).toHaveBeenLastCalledWith(
+      expect.objectContaining({ position: { x: 146, y: 150 }, scale: expect.any(Number) }),
+    )
+
+    camera.scale.set(3)
+    pointer('pointerdown', 146)
+    pointer('pointerup', 146)
+    expect(callbacks.focusCategory).toHaveBeenCalledOnce()
+  })
+
+  it('cannot release a category press on a repository with the same ID', async () => {
+    const { callbacks, handle, pointer } = await setup()
+    handle.setMatchingIds(new Set(['a']))
+    pointer('pointerdown', 200)
+    handle.setMatchingIds(new Set(['a', 'b']))
+    pointer('pointerup', 200)
+    expect(callbacks.focusCategory).not.toHaveBeenCalled()
+    expect(callbacks.selectNode).not.toHaveBeenCalled()
+  })
+
+  it('shares move cancellation, filters, and live reduced motion with star focus', async () => {
+    const { camera, callbacks, handle, motionPreference } = await setup()
+    expect(handle.focusCategory('b')).toBe(true)
+    camera.emit('drag-start', {
+      event: new FederatedPointerEvent(new EventBoundary(camera)),
+      viewport: camera,
+      screen: new Point(),
+      world: new Point(),
+    })
+    expect(camera.plugins.remove).toHaveBeenCalledExactlyOnceWith('animate')
+
+    expect(handle.focusCategory('b')).toBe(true)
+    handle.setMatchingIds(new Set(['b', 'c']))
+    expect(camera.plugins.remove).toHaveBeenCalledTimes(2)
+    expect(handle.focusCategory('b')).toBe(false)
+
+    handle.setMatchingIds(new Set(['a', 'b', 'c']))
+    expect(handle.focusCategory('b')).toBe(true)
+    motionPreference.matches = true
+    motionPreference.dispatchEvent(new Event('change'))
+    expect(camera.plugins.remove).toHaveBeenCalledTimes(3)
+    expect(camera.moveCenter).toHaveBeenLastCalledWith({ x: 146, y: 150 })
+    expect(callbacks.focusCategory).toHaveBeenCalledTimes(3)
+  })
+})
 
 describe('map input suspension', () => {
   it('cancels focus and drops an in-progress press until a fresh gesture starts', async () => {
@@ -188,7 +269,7 @@ describe('map input suspension', () => {
 describe('map discovery results', () => {
   it('dims excluded graphics, including incident edges, without changing the camera', async () => {
     const { camera, handle } = await setup()
-    const [, excludedEdges, matchedEdges, excludedMarks, matchedMarks] = camera.children.filter(
+    const [excludedEdges, matchedEdges, excludedMarks, matchedMarks] = camera.children.filter(
       (child) => child instanceof Graphics,
     ) as Graphics[]
     const sprites = camera.children.filter((child) => child instanceof Sprite)
