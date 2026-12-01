@@ -1,5 +1,6 @@
 import type { z } from 'zod'
 import { parseGitHubRepositoryUrl } from './githubRepositoryUrl.ts'
+import { isSymmetricRelationship } from './relationships.ts'
 import {
   atlasConfigSchema,
   categoriesSchema,
@@ -25,7 +26,7 @@ export interface CatalogDiagnostic {
   message: string
 }
 
-interface NormalizedCatalog {
+export interface NormalizedCatalog {
   config: AtlasConfig
   categories: Category[]
   repositories: Repository[]
@@ -177,12 +178,6 @@ function validateRepositories(
 }
 
 const invalidUrlMessage = 'Expected an HTTPS GitHub repository root URL'
-const symmetricTypes = new Set<Relationship['type']>([
-  'alternative-to',
-  'integrates-with',
-  'related-to',
-])
-
 function validateRelationships(
   relationships: readonly Relationship[],
   repositoryIds: ReadonlySet<string> | undefined,
@@ -209,7 +204,7 @@ function validateRelationships(
     }
     if (source === target) report('target', 'Relationship must connect two different repositories')
 
-    const reversed = symmetricTypes.has(type) && source > target
+    const reversed = isSymmetricRelationship(type) && source > target
     const triple = reversed ? `${type}:${target}:${source}` : `${type}:${source}:${target}`
     if (alreadySeen(triples, triple)) report('type', 'Duplicate relationship')
   })
