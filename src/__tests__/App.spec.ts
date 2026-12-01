@@ -1,6 +1,7 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../App.vue'
+import NebulaSky from '../components/NebulaSky.vue'
 import generatedAtlas from '../generated/atlas.json'
 import { createAtlasSceneModel } from '../atlas/createAtlasSceneModel'
 import { mountAtlasScene, type AtlasSceneSelection } from '../atlas/mountAtlasScene'
@@ -149,6 +150,7 @@ afterAll(() => {
 afterEach(() => {
   vi.unstubAllGlobals()
   vi.useRealTimers()
+  window.localStorage.removeItem('repoatlas.staticSky')
 })
 
 async function showSearchResults(wrapper: VueWrapper) {
@@ -180,6 +182,44 @@ describe('RepoAtlas', () => {
     setSearchCandidate.mockReset()
     setHoverEnabled.mockReset()
     resetView.mockReset()
+  })
+
+  it('switches desktop sky modes by keyboard without reopening search', async () => {
+    const wrapper = mount(App, { attachTo: document.body })
+    await flushPromises()
+    const sky = wrapper.getComponent(NebulaSky)
+    const map = wrapper.get('.atlas-map')
+    const shortcut = { code: 'KeyG', key: 'G', altKey: true, shiftKey: true }
+
+    expect(sky.props('enabled')).toBe(true)
+    await map.trigger('keydown', shortcut)
+    expect(sky.props('enabled')).toBe(false)
+    expect(window.localStorage.getItem('repoatlas.staticSky')).toBe('true')
+    expect(wrapper.find('#cosmic-search-input').exists()).toBe(false)
+
+    await map.trigger('keydown', { ...shortcut, repeat: true })
+    expect(sky.props('enabled')).toBe(false)
+    await map.trigger('keydown', shortcut)
+    expect(sky.props('enabled')).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('keeps the nebula disabled on Android when the desktop shortcut is pressed', async () => {
+    vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (Linux; Android 15)' })
+    const wrapper = mount(App, { attachTo: document.body })
+    await flushPromises()
+    const sky = wrapper.getComponent(NebulaSky)
+
+    expect(sky.props('enabled')).toBe(false)
+    await wrapper.get('.atlas-map').trigger('keydown', {
+      code: 'KeyG',
+      key: 'G',
+      altKey: true,
+      shiftKey: true,
+    })
+    expect(sky.props('enabled')).toBe(false)
+    expect(window.localStorage.getItem('repoatlas.staticSky')).toBeNull()
+    wrapper.unmount()
   })
 
   it('opens type-to-search without a standing panel and activates the ranked star immediately', async () => {
@@ -352,16 +392,16 @@ describe('RepoAtlas', () => {
     expect(first.get('h1').text()).toBe(fixture.config.title)
     expect(first.text()).toContain(`${fixture.repositories.length} repositories`)
     expect(mountScene.mock.lastCall?.[3].nodes).toHaveLength(fixture.repositories.length)
-    expect(container.querySelectorAll('canvas')).toHaveLength(1)
+    expect(container.querySelectorAll('.atlas-canvas canvas')).toHaveLength(1)
     expect(first.find('.atlas-status').exists()).toBe(false)
 
     first.unmount()
-    expect(container.querySelectorAll('canvas')).toHaveLength(0)
+    expect(container.querySelectorAll('.atlas-canvas canvas')).toHaveLength(0)
     expect(mountScene.mock.calls[0]?.[1].aborted).toBe(true)
 
     const second = mount(App, { attachTo: container })
     await flushPromises()
-    expect(container.querySelectorAll('canvas')).toHaveLength(1)
+    expect(container.querySelectorAll('.atlas-canvas canvas')).toHaveLength(1)
     second.unmount()
   })
 

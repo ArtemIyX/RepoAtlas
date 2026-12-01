@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch 
 import { createAtlasSceneModel } from './atlas/createAtlasSceneModel'
 import type { AtlasSceneSelection, NodeAnchor, NodeHoverTarget } from './atlas/mountAtlasScene'
 import CosmicSearch from './components/CosmicSearch.vue'
+import NebulaSky from './components/NebulaSky.vue'
 import RepositoryDetailsDialog from './components/RepositoryDetailsDialog.vue'
 import RepositoryDiscovery from './components/RepositoryDiscovery.vue'
 import RepositoryHoverCard from './components/RepositoryHoverCard.vue'
@@ -30,6 +31,10 @@ const query = ref('')
 const filters = shallowRef(defaultDiscoveryFilters)
 const linkError = ref('')
 const searchOpen = ref(false)
+const staticSky = ref(false)
+const android = ref(false)
+const canSwitchSky = computed(() => status.value === 'ready' && !android.value)
+const skyPreferenceKey = 'repoatlas.staticSky'
 const searchControl = ref<InstanceType<typeof CosmicSearch> | null>(null)
 const activeSearchId = ref<string>()
 const visibleHover = shallowRef<NodeHoverTarget | null>(null)
@@ -212,6 +217,12 @@ function focusCategory(id: string) {
 
 function handleShortcuts(event: KeyboardEvent) {
   if (event.defaultPrevented || event.isComposing || selectedRepositoryId.value) return
+  if (event.code === 'KeyG' && event.altKey && event.shiftKey && !event.ctrlKey && !event.metaKey) {
+    if (!canSwitchSky.value) return
+    event.preventDefault()
+    if (!event.repeat) toggleStaticSky()
+    return
+  }
   const target = event.target instanceof Element ? event.target : null
   const editing = target?.closest(
     'input, textarea, select, [contenteditable]:not([contenteditable="false"])',
@@ -360,7 +371,22 @@ const labelStyle = computed(() => {
   }
 })
 
+function toggleStaticSky() {
+  staticSky.value = !staticSky.value
+  try {
+    window.localStorage.setItem(skyPreferenceKey, String(staticSky.value))
+  } catch {
+    // The preference still applies for this visit.
+  }
+}
+
 onMounted(async () => {
+  android.value = /Android/i.test(window.navigator.userAgent)
+  try {
+    staticSky.value = window.localStorage.getItem(skyPreferenceKey) === 'true'
+  } catch {
+    // The default still follows the input and motion preferences.
+  }
   const host = canvasHost.value
   if (!host) return
 
@@ -428,6 +454,7 @@ onBeforeUnmount(() => {
 
 <template>
   <main class="atlas" :class="{ 'atlas--fallback': status === 'renderer-error' }">
+    <NebulaSky :enabled="canSwitchSky && !staticSky" />
     <header class="atlas-header">
       <h1>{{ model?.title ?? 'RepoAtlas' }}</h1>
       <p v-if="model">{{ model.scene.nodes.length }} repositories</p>
@@ -483,7 +510,9 @@ onBeforeUnmount(() => {
       </span>
     </div>
     <p v-if="status === 'ready' && !searchOpen" class="atlas-camera-hints atlas-keyboard-hint">
-      <kbd>Space</kbd> Focus · <kbd>Home</kbd> Fit map
+      <kbd>Space</kbd> Focus · <kbd>Home</kbd> Fit map<span v-if="canSwitchSky">
+        · <kbd>Alt+Shift+G</kbd> Sky</span
+      >
     </p>
 
     <CosmicSearch
@@ -497,6 +526,17 @@ onBeforeUnmount(() => {
       @focus="focusMapTarget"
       @close="clearSearch"
     >
+      <template #tools>
+        <button
+          v-if="canSwitchSky"
+          type="button"
+          :aria-pressed="staticSky"
+          aria-keyshortcuts="Alt+Shift+G"
+          @click="toggleStaticSky"
+        >
+          Use static sky
+        </button>
+      </template>
       <RepositoryDiscovery
         v-model:query="query"
         v-model:filters="filters"

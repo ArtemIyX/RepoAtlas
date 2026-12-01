@@ -165,6 +165,7 @@ defineExpose({ focusInput, insertText })
       >
         Results and filters
       </button>
+      <slot name="tools" />
       <button type="button" @click="emit('close')">Close search</button>
     </div>
     <div v-if="$slots.default" v-show="showResults" :id="panelId" class="cosmic-search__results">
@@ -246,7 +247,8 @@ defineExpose({ focusInput, insertText })
   font-variant-numeric: tabular-nums;
 }
 
-.cosmic-search :is(.cosmic-search__candidate, .cosmic-search__tools button) {
+.cosmic-search :is(.cosmic-search__candidate, .cosmic-search__tools button),
+.cosmic-search__tools :slotted(button) {
   padding: 0;
   border: 0;
   background: transparent;
@@ -262,7 +264,8 @@ defineExpose({ focusInput, insertText })
   overflow-wrap: anywhere;
 }
 
-.cosmic-search__tools button {
+.cosmic-search__tools button,
+.cosmic-search__tools :slotted(button) {
   min-block-size: 2.75rem;
   color: #d3dcf4;
   font: inherit;
@@ -276,7 +279,8 @@ defineExpose({ focusInput, insertText })
   text-decoration: underline;
 }
 
-.cosmic-search :is(.cosmic-search__candidate, .cosmic-search__tools button):focus-visible {
+.cosmic-search :is(.cosmic-search__candidate, .cosmic-search__tools button):focus-visible,
+.cosmic-search__tools :slotted(button:focus-visible) {
   outline: 1px solid var(--cosmic-search-accent);
   outline-offset: 0.18rem;
 }

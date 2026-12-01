@@ -47,6 +47,8 @@ An atlas link opens the repository directly, for example `/RepoAtlas/#repo/vue-r
 
 In the overview, click or tap an open area of a category to fit the region. A star in the region still opens its repository details. From the keyboard, open **Search → Results and filters → Filters** and use the category’s **Focus** action. Regions show matching and total primary members when filtered. Regions with no matching members are unavailable for focus.
 
+Press **Alt+Shift+G** on desktop to switch between the animated nebula and the static star field. The same preference is available under **Search → Use static sky**. Android, touch-only devices, reduced-motion settings, and shader failures use the static sky automatically.
+
 ### Author the catalog
 
 The version 1 JSON files in `data/` contain the curated public catalog. Add a repository with a stable ID, category, purpose, and canonical GitHub URL. Add a relation when you can identify its purpose and endpoints.
