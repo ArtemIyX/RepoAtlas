@@ -207,7 +207,7 @@ defineExpose({ focusInput, insertText })
   border: 0;
   border-block-end: 1px solid rgb(0 255 255 / 54%);
   border-radius: 0;
-  background: linear-gradient(90deg, rgb(5 6 17 / 90%), rgb(5 6 17 / 32%), transparent);
+  background: radial-gradient(ellipse at 29% 56%, rgb(5 6 17 / 86%), transparent 72%);
   color: #f4ffff;
   caret-color: var(--cosmic-search-accent);
   font: inherit;

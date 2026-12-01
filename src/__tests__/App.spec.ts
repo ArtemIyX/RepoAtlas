@@ -210,6 +210,25 @@ describe('RepoAtlas', () => {
     wrapper.unmount()
   })
 
+  it('leaves no search indicator after the last facet is removed', async () => {
+    const wrapper = mount(App)
+    await flushPromises()
+    await wrapper.get('.atlas-search-entry').trigger('click')
+    const button = (label: string) => {
+      const match = wrapper.findAll('button').find((control) => control.text() === label)
+      if (!match) throw new Error('Missing button ' + label)
+      return match
+    }
+    await button('Results and filters').trigger('click')
+    const starred = wrapper.findAll('label').find((label) => label.text() === 'Starred')
+    if (!starred) throw new Error('Missing starred filter')
+    await starred.get('input').setValue(true)
+    await starred.get('input').setValue(false)
+    await button('Focus in map').trigger('click')
+    expect(wrapper.find('.atlas-scope').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('keeps one hover preview through the pointer gap and suppresses it on navigation', async () => {
     const wrapper = mount(App)
     await flushPromises()

@@ -80,9 +80,12 @@ const hoverAccent = computed(() => {
   const categoryId = hoverRepository.value?.primaryCategoryId
   return categoryId ? model.value?.catalog.getCategory(categoryId)?.color : undefined
 })
-const hasSearchScope = computed(
-  () => query.value !== '' || filters.value !== defaultDiscoveryFilters,
-)
+const hasSearchScope = computed(() => {
+  const { categoryIds, provenance, tags, includeArchived } = filters.value
+  return Boolean(
+    query.value.trim() || categoryIds.length || provenance.length || tags.length || includeArchived,
+  )
+})
 const searchCandidate = computed(() =>
   searchOpen.value && !selectedRepositoryId.value ? activeSearchId.value : undefined,
 )
@@ -694,7 +697,7 @@ body {
   pointer-events: none;
 }
 
-.atlas :is(button, input, summary, a, [tabindex]):focus-visible {
+.atlas :is(button, input:not(.cosmic-search__input), summary, a, [tabindex]):focus-visible {
   outline: 2px solid var(--atlas-focus);
   outline-offset: 3px;
 }

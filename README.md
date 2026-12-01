@@ -37,11 +37,11 @@ npm run dev
 
 ### Use the map
 
-Search by repository name, owner/name, GitHub URL, or what you need to do. Choose a result or tap a matching map node to open the repository dialog. Follow a related project, open it on GitHub, or copy its GitHub URL or atlas link. Search, filters, details, and sharing work when WebGL is unavailable.
+RepoAtlas opens on a full-screen graph. Hover a star for a quick preview, or click or tap it to open repository details. Type anywhere on the idle map, press `/` or Ctrl/Cmd+K, or use the Search corner control. Search by name, owner/name, GitHub URL, or purpose. Up and Down cycle highlighted candidates, Enter opens details, and Escape closes search. Choose **Results and filters** for text results and facets.
 
 Category filters include primary and secondary memberships. Repositories match any selected category, any selected provenance flag, and all selected tags. Every active filter group must match. Starred status is independent of origin. Enable **Include archived** to search archived entries. The counts show matching repositories out of the full catalog or category.
 
-Excluded nodes and their connections dim in place. A related project or shared link can open an excluded repository. **Show in results** clears the constraints that exclude it. **Focus in map** closes the dialog and moves the camera to a visible repository. Drag to pan, scroll or pinch to zoom, and use **Reset map view** to return to the overview. Focus moves immediately when your system requests reduced motion.
+Excluded nodes and their connections dim in place. A related project or shared link can open an excluded repository. **Show in results** clears the constraints that exclude it. **Focus in map** closes the dialog and moves the camera to a visible repository. With the map focused, Space centers the active star or fits the overview. Home fits the overview. Drag to pan and scroll or pinch to zoom. Reduced motion keeps the graph readable with still highlights. Search, filters, details, and sharing remain available when WebGL fails.
 
 An atlas link opens the repository directly, for example `/RepoAtlas/#repo/vue-router`. Back and Forward revisit repository details from the current browser history. Close or Escape returns to the overview. If clipboard access fails, the dialog displays a selectable URL.
 
@@ -89,9 +89,13 @@ npm run preview -- --base /RepoAtlas/
 
 The build produces `dist/` with the map and its local catalog. GitHub API calls are outside the build and runtime. **Open on GitHub** is a regular navigation link.
 
-In the Pages preview, open `/RepoAtlas/#repo/vue-router`. Follow its **Depends on** link to Vue. Use Back and Forward, copy an atlas link, and open the copy in a new tab. Check that Escape returns focus to the result or search field. Search for `dev server` and check that Vite ranks in the first three results. Try **Focus in map**, interrupt the camera by dragging, and reset the view. Repeat the shared link journey on a narrow viewport with WebGL disabled. To check the copy fallback, deny clipboard access and verify that the dialog shows a selectable URL.
+In the Pages preview, check that the graph fills the window. Hover Vite, move into its preview, then leave the preview or drag the map to dismiss it. Type `dev server` on the map, cycle candidates with the arrow keys, and press Enter. Verify that search leaves the camera in place, Escape restores keyboard focus, and Home fits the map. On touch, tap a star and open Search from the corner control. Repeat with reduced motion and with WebGL disabled.
+
+Open `/RepoAtlas/#repo/vue-router` directly. Follow its **Depends on** link to Vue and use Back and Forward. Copy an atlas link and open it in a new tab. To check the copy fallback, deny clipboard access and verify that the dialog shows a selectable URL.
 
 The discovery performance check uses the seeded `benchmark` fixture below (1,000 repositories, seed 42) in a disposable copy. In the production preview, time the browser from the search input event to the next frame after the ranked results and count update. After 12 warmups, measure 60 samples across broad, multi-token, exact, pasted GitHub URL, and zero-result queries. The measured p95 was 92.9 ms against a 100 ms target on Windows x64, Ryzen 9 9950X3D, Node 24.18.0, and Chromium 159 with SwiftShader.
+
+The first cosmic graph benchmark used 1,000 repositories, 2,500 relationships, and seed 42. On Windows with Edge 158, an RTX 5080, and a 1440 × 900 viewport at DPR 1, the idle frame interval was 8.4 ms p95 over 72 samples. Search to visible results was 8.0 ms p95 over 40 samples. A Chromium run with SwiftShader reached 116.7 ms and 112.9 ms respectively. These runs describe the two renderers in this setup.
 
 ### Layout test fixtures
 
