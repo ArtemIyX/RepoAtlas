@@ -1,10 +1,13 @@
-import { Graphics, Sprite } from 'pixi.js'
+import { Graphics, Point, Sprite, type Ticker } from 'pixi.js'
 import { Viewport } from 'pixi-viewport'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AtlasSceneData, AtlasSceneNode } from '../atlas/createAtlasSceneModel'
-import { mountAtlasScene, type NodeAnchor } from '../atlas/mountAtlasScene'
+import { mountAtlasScene, type NodeAnchor, type NodeHoverTarget } from '../atlas/mountAtlasScene'
 
-const { captureCamera } = vi.hoisted(() => ({ captureCamera: vi.fn<(camera: Viewport) => void>() }))
+const { captureCamera, captureTick } = vi.hoisted(() => ({
+  captureCamera: vi.fn<(camera: Viewport) => void>(),
+  captureTick: vi.fn<(update: (ticker: Ticker) => void) => void>(),
+}))
 
 vi.mock('pixi.js', async (importOriginal) => {
   const pixi = await importOriginal<typeof import('pixi.js')>()
@@ -14,6 +17,7 @@ vi.mock('pixi.js', async (importOriginal) => {
       canvas = document.createElement('canvas')
       screen = { width: 400, height: 300 }
       stage = new pixi.Container()
+      ticker = { add: captureTick, remove: vi.fn() }
       renderer = {
         resolution: 1,
         generateTexture: () => new pixi.Texture({}),
@@ -70,6 +74,7 @@ const cleanup: Array<() => void> = []
 afterEach(() => {
   for (const dispose of cleanup.splice(0)) dispose()
   captureCamera.mockClear()
+  captureTick.mockClear()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
@@ -78,9 +83,12 @@ function node(id: string, x: number, origin: AtlasSceneNode['origin']): AtlasSce
   return { id, label: id, x, y: 150, radius: 8, color: 0xffffff, origin, starred: true }
 }
 
-async function setup(reducedMotion = false) {
+async function setup(reducedMotion = false, touchOnly = false) {
   const motionPreference = Object.assign(new EventTarget(), { matches: reducedMotion })
-  vi.stubGlobal('matchMedia', () => motionPreference)
+  const coarsePointer = Object.assign(new EventTarget(), { matches: touchOnly })
+  vi.stubGlobal('matchMedia', (query: string) =>
+    query.includes('pointer') ? coarsePointer : motionPreference,
+  )
   vi.stubGlobal(
     'ResizeObserver',
     class {
@@ -114,18 +122,30 @@ async function setup(reducedMotion = false) {
   const callbacks = {
     selectNode: vi.fn<(node: AtlasSceneNode) => void>(),
     positionLabel: vi.fn<(anchor: NodeAnchor | null) => void>(),
+    hoverNode: vi.fn<(target: NodeHoverTarget | null, immediate?: boolean) => void>(),
   }
   const handle = await mountAtlasScene(host, abort.signal, callbacks, scene)
   const camera = captureCamera.mock.calls[0]![0]
   const canvas = host.querySelector('canvas')!
 
-  function pointer(type: string, clientX: number) {
+  function pointer(type: string, clientX: number, pointerType = 'mouse') {
     canvas.dispatchEvent(
-      new PointerEvent(type, { bubbles: true, clientX, clientY: 150, pointerId: 1 }),
+      new PointerEvent(type, {
+        bubbles: true,
+        clientX,
+        clientY: 150,
+        pointerId: 1,
+        pointerType,
+        isPrimary: true,
+      }),
     )
   }
 
-  return { camera, callbacks, handle, pointer, abort, motionPreference }
+  function tick(deltaMS = 16) {
+    captureTick.mock.calls[0]?.[0]({ deltaMS } as Ticker)
+  }
+
+  return { camera, callbacks, handle, pointer, abort, motionPreference, tick }
 }
 
 describe('map input suspension', () => {
@@ -238,6 +258,99 @@ describe('map discovery results', () => {
     expect(callbacks.selectNode).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ id: 'b' }),
     )
+  })
+})
+
+describe('cosmic star presentation', () => {
+  it('reports the canonical hovered center and clears it on leave, filter change, and input lock', async () => {
+    const { handle, callbacks, pointer, tick } = await setup()
+    pointer('pointermove', 100)
+    tick()
+    expect(callbacks.hoverNode).toHaveBeenLastCalledWith({
+      id: 'a',
+      anchor: { x: 100, y: 150, width: 400, height: 300 },
+    })
+
+    pointer('pointerleave', 100)
+    expect(callbacks.hoverNode).toHaveBeenLastCalledWith(null, false)
+    pointer('pointermove', 200)
+    tick()
+    expect(callbacks.hoverNode).toHaveBeenLastCalledWith({
+      id: 'b',
+      anchor: { x: 200, y: 150, width: 400, height: 300 },
+    })
+    handle.setMatchingIds(new Set(['a', 'c']))
+    expect(callbacks.hoverNode).toHaveBeenLastCalledWith(null, true)
+    pointer('pointermove', 100)
+    tick()
+    expect(callbacks.hoverNode).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'a' }))
+    handle.setInputEnabled(false)
+    expect(callbacks.hoverNode).toHaveBeenLastCalledWith(null, true)
+  })
+
+  it('distinguishes pointer proximity from hover and stops decorating in reduced motion', async () => {
+    const { callbacks, camera, pointer, tick, motionPreference } = await setup()
+    const haloLayer = camera.getChildByLabel('Star halos')!
+    const firstHalo = haloLayer.children[0] as Sprite
+    const baseWidth = firstHalo.width
+    pointer('pointermove', 138)
+    tick(50)
+    expect(firstHalo.width).toBeGreaterThan(baseWidth)
+    expect(callbacks.hoverNode).not.toHaveBeenCalled()
+
+    motionPreference.matches = true
+    motionPreference.dispatchEvent(new Event('change'))
+    tick(50)
+    expect(firstHalo.width).toBeCloseTo(baseWidth)
+    const settledAlpha = firstHalo.alpha
+    tick(50)
+    expect(firstHalo.alpha).toBe(settledAlpha)
+  })
+
+  it('suppresses hover for search, gestures, and touch while retaining ordinary tap selection', async () => {
+    const { callbacks, camera, pointer, handle, tick } = await setup(false, true)
+    pointer('pointermove', 100, 'touch')
+    tick()
+    expect(callbacks.hoverNode).not.toHaveBeenCalled()
+    pointer('pointermove', 100)
+    tick()
+    expect(callbacks.hoverNode).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'a' }))
+
+    camera.emit('pinch-start', camera)
+    expect(callbacks.hoverNode).toHaveBeenLastCalledWith(null, true)
+    handle.setHoverEnabled(false)
+    pointer('pointermove', 200)
+    tick()
+    expect(callbacks.hoverNode).toHaveBeenLastCalledWith(null, true)
+    pointer('pointerdown', 200, 'touch')
+    pointer('pointerup', 200, 'touch')
+    expect(callbacks.selectNode).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'b' }))
+  })
+
+  it('distinguishes search and selection rings and projects a cue for an offscreen candidate', async () => {
+    const { camera, handle } = await setup()
+    const emphasis = camera.getChildByLabel('Star emphasis')!
+    const [, search, selection] = emphasis.children
+    const cue = camera.parent!.children[1]!
+    handle.setSearchCandidate('a')
+    expect(search?.visible).toBe(true)
+    expect(selection?.visible).toBe(false)
+    expect(cue.visible).toBe(false)
+
+    const project = vi.spyOn(camera, 'toScreen').mockReturnValue(new Point(530, 150))
+    camera.emit('moved', { type: 'drag', viewport: camera })
+    expect(cue.visible).toBe(true)
+    expect(cue.x).toBeLessThan(400)
+    expect(cue.rotation).toBe(0)
+    project.mockRestore()
+
+    handle.setSelection('a')
+    expect(search?.visible).toBe(false)
+    expect(selection?.visible).toBe(true)
+    handle.setMatchingIds(new Set(['b', 'c']))
+    expect(search?.visible).toBe(false)
+    expect(selection?.visible).toBe(false)
+    expect(cue.visible).toBe(false)
   })
 })
 

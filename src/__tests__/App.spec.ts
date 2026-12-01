@@ -1,4 +1,4 @@
-import { flushPromises, mount } from '@vue/test-utils'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../App.vue'
 import generatedAtlas from '../generated/atlas.json'
@@ -95,7 +95,9 @@ const setMatchingIds = vi.fn<AtlasSceneSelection['setMatchingIds']>()
 const focusNode = vi.fn<AtlasSceneSelection['focusNode']>()
 const cancelFocus = vi.fn<AtlasSceneSelection['cancelFocus']>()
 const resetView = vi.fn<AtlasSceneSelection['resetView']>()
-const setInputEnabled = vi.fn<(enabled: boolean) => void>()
+const setInputEnabled = vi.fn<AtlasSceneSelection['setInputEnabled']>()
+const setSearchCandidate = vi.fn<(id: string | undefined) => void>()
+const setHoverEnabled = vi.fn<(enabled: boolean) => void>()
 const sceneHandle = {
   setSelection,
   setMatchingIds,
@@ -103,6 +105,8 @@ const sceneHandle = {
   cancelFocus,
   resetView,
   setInputEnabled,
+  setSearchCandidate,
+  setHoverEnabled,
 }
 const { createAtlasSceneModel: createScene } = await vi.importActual<
   typeof import('../atlas/createAtlasSceneModel')
@@ -140,7 +144,19 @@ afterAll(() => {
   }
 })
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.useRealTimers()
+})
+
+async function showSearchResults(wrapper: VueWrapper) {
+  await wrapper.get('.atlas-search-entry').trigger('click')
+  const results = wrapper
+    .findAll('button')
+    .find((button) => button.text() === 'Results and filters')
+  if (!results) throw new Error('Missing results control')
+  await results.trigger('click')
+}
 
 describe('RepoAtlas', () => {
   beforeEach(() => {
@@ -154,7 +170,72 @@ describe('RepoAtlas', () => {
     focusNode.mockReset()
     cancelFocus.mockReset()
     setInputEnabled.mockReset()
+    setSearchCandidate.mockReset()
+    setHoverEnabled.mockReset()
     resetView.mockReset()
+  })
+
+  it('opens type-to-search without a standing panel and activates the ranked star immediately', async () => {
+    const wrapper = mount(App, { attachTo: document.body })
+    await flushPromises()
+    expect(wrapper.find('#cosmic-search-input').exists()).toBe(false)
+    expect(wrapper.find('#atlas-search').exists()).toBe(false)
+    const map = wrapper.get('.atlas-map')
+    expect(map.attributes('tabindex')).toBe('0')
+
+    await map.trigger('keydown', { key: 'v', isComposing: true })
+    expect(wrapper.find('#cosmic-search-input').exists()).toBe(false)
+    await map.trigger('keydown', { key: 'v' })
+
+    const input = wrapper.get<HTMLInputElement>('#cosmic-search-input')
+    expect(input.element.value).toBe('v')
+    expect(document.activeElement).toBe(input.element)
+    expect(setHoverEnabled).toHaveBeenLastCalledWith(false)
+    expect(focusNode).not.toHaveBeenCalled()
+
+    await input.setValue('https://github.com/vitejs/vite')
+    expect(setSearchCandidate).toHaveBeenLastCalledWith('vite')
+    expect(wrapper.get('.cosmic-search__candidate').text()).toBe('vitejs/vite')
+    await input.trigger('keydown', { key: 'Enter' })
+    expect(wrapper.get('dialog[open] h2').text()).toBe('vitejs/vite')
+    expect(focusNode).not.toHaveBeenCalled()
+
+    await wrapper.get('dialog header button').trigger('click')
+    await input.trigger('keydown', { key: 'Escape' })
+    expect(wrapper.find('#cosmic-search-input').exists()).toBe(false)
+    expect(document.activeElement).toBe(map.element)
+    expect(setHoverEnabled).toHaveBeenLastCalledWith(true)
+    await map.trigger('keydown', { key: ' ' })
+    expect(resetView).toHaveBeenCalledOnce()
+    wrapper.unmount()
+  })
+
+  it('keeps one hover preview through the pointer gap and suppresses it on navigation', async () => {
+    const wrapper = mount(App)
+    await flushPromises()
+    vi.useFakeTimers()
+    const hover = mountScene.mock.lastCall?.[2].hoverNode
+    if (!hover) throw new Error('Missing hover callback')
+
+    const first = { id: 'vue', anchor: { x: 120, y: 120, width: 720, height: 480 } }
+    const second = { id: 'vite', anchor: { x: 420, y: 120, width: 720, height: 480 } }
+    hover(first)
+    await vi.advanceTimersByTimeAsync(80)
+    expect(wrapper.find('.repository-hover-card').exists()).toBe(false)
+    hover(second)
+    await vi.advanceTimersByTimeAsync(120)
+    expect(wrapper.get('.repository-hover-card').text()).toContain('vitejs/vite')
+
+    hover(null)
+    await vi.advanceTimersByTimeAsync(50)
+    await wrapper.get('.repository-hover-card').trigger('pointerenter', { pointerType: 'mouse' })
+    await vi.advanceTimersByTimeAsync(125)
+    expect(wrapper.get('.repository-hover-card').text()).toContain('vitejs/vite')
+
+    hover(null, true)
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('.repository-hover-card').exists()).toBe(false)
+    wrapper.unmount()
   })
 
   it('passes the generated catalog to the runtime model', async () => {
@@ -228,7 +309,7 @@ describe('RepoAtlas', () => {
     expect(label.text()).toBe('vuejs/core')
     expect(label.attributes('data-node-id')).toBe('vue')
     expect(label.attributes('style')).toContain('--anchor-x: 120px')
-    expect(wrapper.get('[data-repository-id="vue"]').attributes('aria-pressed')).toBe('true')
+    expect(wrapper.find('[data-repository-id="vue"]').exists()).toBe(false)
     expect(wrapper.get('dialog[open] h2').text()).toBe('vuejs/core')
     expect(wrapper.get('dialog a').attributes('href')).toBe('https://github.com/vuejs/core')
 
@@ -246,6 +327,7 @@ describe('RepoAtlas', () => {
   it('selects a ranked repository and gives keyboard users focus in its details', async () => {
     const wrapper = mount(App, { attachTo: document.body })
     await flushPromises()
+    await showSearchResults(wrapper)
     expect(wrapper.get('label[for="atlas-search"]').text()).toBe('Search repositories')
     setSelection.mockClear()
 
@@ -285,6 +367,7 @@ describe('RepoAtlas', () => {
   it('updates ranked results, category counts, and the archived filter', async () => {
     const wrapper = mount(App)
     await flushPromises()
+    await showSearchResults(wrapper)
 
     const ids = () =>
       wrapper.findAll('[data-repository-id]').map((item) => item.attributes('data-repository-id'))
@@ -324,6 +407,7 @@ describe('RepoAtlas', () => {
   it('keeps selection details while excluded and reveals the repository with compatible filters', async () => {
     const wrapper = mount(App)
     await flushPromises()
+    await showSearchResults(wrapper)
     await wrapper.get('[data-repository-id="vue"]').trigger('click')
     const starred = wrapper.findAll('label').find((label) => label.text() === 'Starred')
     if (!starred) throw new Error('Missing starred filter')
@@ -357,6 +441,7 @@ describe('RepoAtlas', () => {
     createModel.mockReturnValueOnce(model)
     const wrapper = mount(App)
     await flushPromises()
+    await showSearchResults(wrapper)
     await wrapper.get('[data-repository-id="vue"]').trigger('click')
 
     expect(wrapper.get('.repository-dialog__purpose').text()).toBe(purpose)
@@ -389,6 +474,7 @@ describe('RepoAtlas', () => {
 
       const wrapper = mount(App)
       await flushPromises()
+      await showSearchResults(wrapper)
       await wrapper.get('[data-repository-id="vue"]').trigger('click')
       await wrapper.get('[data-repository-id="vite"]').trigger('click')
       expect(wrapper.findAll('dialog[open]')).toHaveLength(1)
@@ -420,6 +506,7 @@ describe('RepoAtlas', () => {
 
     const wrapper = mount(App)
     await flushPromises()
+    await showSearchResults(wrapper)
     await wrapper.get('[data-repository-id="vue"]').trigger('click')
     await wrapper.get('#atlas-search').setValue('https://github.com/vitejs/vite')
     expect(setMatchingIds).not.toHaveBeenCalled()
@@ -436,7 +523,7 @@ describe('RepoAtlas', () => {
     wrapper.unmount()
   })
 
-  it('closes on dialog cancellation and returns to search if the map was the opener', async () => {
+  it('closes on dialog cancellation and restores map focus if the map was the opener', async () => {
     const wrapper = mount(App, { attachTo: document.body })
     await flushPromises()
     const call = mountScene.mock.lastCall
@@ -449,13 +536,14 @@ describe('RepoAtlas', () => {
     expect(wrapper.get('dialog[open]').element.dispatchEvent(cancel)).toBe(false)
     await flushPromises()
     expect(wrapper.find('dialog').exists()).toBe(false)
-    expect(document.activeElement).toBe(wrapper.get('#atlas-search').element)
+    expect(document.activeElement).toBe(wrapper.get('.atlas-map').element)
     wrapper.unmount()
   })
 
   it('closes details before focusing the map and preserves the highlight through reset', async () => {
     const wrapper = mount(App, { attachTo: document.body })
     await flushPromises()
+    await showSearchResults(wrapper)
 
     await wrapper.get('[data-repository-id="vite"]').trigger('click')
     expect(focusNode).not.toHaveBeenCalled()
@@ -470,11 +558,9 @@ describe('RepoAtlas', () => {
     expect(focusNode).toHaveBeenCalledExactlyOnceWith('vite')
     expect(document.activeElement).toBe(wrapper.get('[aria-label="Repository map"]').element)
 
-    const reset = wrapper.findAll('button').find((button) => button.text() === 'Reset map view')
-    if (!reset) throw new Error('Missing map reset control')
-    await reset.trigger('click')
+    await wrapper.get('.atlas-map').trigger('keydown', { key: 'Home' })
     expect(resetView).toHaveBeenCalledOnce()
-    expect(wrapper.get('[data-repository-id="vite"]').attributes('aria-pressed')).toBe('true')
+    expect(setSelection).toHaveBeenLastCalledWith('vite')
     wrapper.unmount()
   })
 
@@ -524,6 +610,7 @@ describe('RepoAtlas', () => {
     window.dispatchEvent(new HashChangeEvent('hashchange'))
     await wrapper.vm.$nextTick()
     expect(wrapper.get('.atlas-link-error').text()).toContain('no longer in the catalog')
+    await showSearchResults(wrapper)
 
     await wrapper.get('[data-repository-id="vite"]').trigger('click')
     expect(wrapper.get('dialog[open] h2').text()).toBe('vitejs/vite')
@@ -535,6 +622,7 @@ describe('RepoAtlas', () => {
   it('follows a related repository in the same dialog without changing filters', async () => {
     const wrapper = mount(App)
     await flushPromises()
+    await showSearchResults(wrapper)
     await wrapper.get('#atlas-search').setValue('https://github.com/vuejs/core')
     await wrapper.get('[data-repository-id="vue"]').trigger('click')
     const original = wrapper.get('dialog').element

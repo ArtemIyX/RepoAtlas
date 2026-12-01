@@ -1,7 +1,8 @@
-import { Application, Graphics, Sprite, Text, type Texture } from 'pixi.js'
+import { Application, Graphics, Text, UPDATE_PRIORITY, type Texture, type Ticker } from 'pixi.js'
 import { Viewport } from 'pixi-viewport'
 import { getAtlasFraming } from './atlasCamera'
 import { bindAtlasInput, dragThreshold } from './bindAtlasInput'
+import { createCosmicStars } from './cosmicStars'
 import type { AtlasSceneData, AtlasSceneNode } from './createAtlasSceneModel'
 
 export interface NodeAnchor {
@@ -11,21 +12,33 @@ export interface NodeAnchor {
   height: number
 }
 
+export interface NodeHoverTarget {
+  id: string
+  anchor: NodeAnchor
+}
+
 interface AtlasSceneCallbacks {
   selectNode: (node: AtlasSceneNode) => void
   positionLabel: (anchor: NodeAnchor | null) => void
+  hoverNode?: (target: NodeHoverTarget | null, immediate?: boolean) => void
 }
 
 export interface AtlasSceneSelection {
   setSelection(id: string | undefined): void
   setMatchingIds(ids: ReadonlySet<string>): void
   setInputEnabled(enabled: boolean): void
+  setHoverEnabled(enabled: boolean): void
+  setSearchCandidate(id: string | undefined): void
   focusNode(id: string): void
   cancelFocus(): void
   resetView(): void
 }
 
 const excludedAlpha = 0.18
+const proximityRadius = 90
+const proximityLimit = 8
+const noNearbyStars: ReadonlyMap<string, number> = new Map()
+const projectionOrigin = { x: 0, y: 0 }
 
 export async function mountAtlasScene(
   host: HTMLElement,
@@ -35,7 +48,7 @@ export async function mountAtlasScene(
 ): Promise<AtlasSceneSelection> {
   const app = new Application()
   let viewport: Viewport | undefined
-  let nodeTexture: Texture | undefined
+  const generatedTextures: Texture[] = []
   let observer: ResizeObserver | undefined
   let resize: (() => void) | undefined
   let disposeInteractions: (() => void) | undefined
@@ -47,7 +60,7 @@ export async function mountAtlasScene(
     disposeInteractions?.()
     viewport?.plugins.removeAll()
     viewport?.destroy({ children: true, context: true })
-    nodeTexture?.destroy(true)
+    for (const texture of generatedTextures) texture.destroy(true)
     if (app.renderer) app.destroy({ removeView: true }, { children: true, context: true })
     else app.stage.destroy({ children: true, context: true })
   }
@@ -112,7 +125,7 @@ export async function mountAtlasScene(
         text: region.label,
         style: {
           fill: 0xe8edf8,
-          fontFamily: 'system-ui, sans-serif',
+          fontFamily: 'Space Mono, Consolas, monospace',
           fontSize: 18,
           fontWeight: '600',
           align: 'center',
@@ -126,25 +139,15 @@ export async function mountAtlasScene(
       camera.addChild(label)
     }
 
-    const glyph = new Graphics().circle(0, 0, 12).fill(0xffffff)
-    try {
-      nodeTexture = app.renderer.generateTexture({ target: glyph, resolution: 2, antialias: true })
-    } finally {
-      glyph.destroy({ context: true })
-    }
-    const sprites = new Map<string, Sprite>()
-    for (const node of scene.nodes) {
-      const sprite = new Sprite({ texture: nodeTexture, anchor: 0.5 })
-      sprite.position.set(node.x, node.y)
-      sprite.setSize(node.radius * 2)
-      sprite.tint = node.color
-      sprites.set(node.id, sprite)
-      camera.addChild(sprite)
-    }
+    const stars = createCosmicStars(camera, scene.nodes, (target) => {
+      const texture = app.renderer.generateTexture({ target, resolution: 2, antialias: true })
+      generatedTextures.push(texture)
+      return texture
+    })
 
     const marks = new Graphics()
     const matchingMarks = new Graphics()
-    camera.addChild(marks, matchingMarks)
+    camera.addChild(marks, matchingMarks, stars.emphasisLayer)
     drawMarks(marks)
     matchingMarks.visible = false
 
@@ -183,6 +186,115 @@ export async function mountAtlasScene(
     let matchingIds: ReadonlySet<string> = new Set(nodesById.keys())
     let focusTarget: string | undefined
     const motionPreference = window.matchMedia?.('(prefers-reduced-motion: reduce)')
+    const coarsePointer = window.matchMedia?.('(pointer: coarse)')
+    const offscreenCue = new Graphics()
+      .moveTo(-7, -5)
+      .lineTo(0, 0)
+      .lineTo(-7, 5)
+      .stroke({ color: 0x94f8ff, width: 2.4, cap: 'round', join: 'round' })
+    offscreenCue.visible = false
+    app.stage.addChild(offscreenCue)
+    let searchCandidate: AtlasSceneNode | undefined
+    let hoverEnabled = true
+    let hovered: NodeHoverTarget | null = null
+    let pointer: { x: number; y: number } | undefined
+    let pointerDirty = false
+    let resumeHoverAt = 0
+
+    function setSearchCandidate(id: string | undefined) {
+      if (signal.aborted) return
+      searchCandidate = id === undefined ? undefined : nodesById.get(id)
+      stars.setCandidate(searchCandidate?.id)
+      positionOffscreenCue()
+    }
+
+    function positionOffscreenCue() {
+      offscreenCue.visible = false
+      if (!searchCandidate || !matchingIds.has(searchCandidate.id) || camera.pause) return
+      const { width, height } = app.screen
+      const point = camera.toScreen(searchCandidate.x, searchCandidate.y)
+      if (point.x >= 0 && point.x < width && point.y >= 0 && point.y < height) return
+
+      // Intersect the direction to the target with a rectangle inset from the HUD.
+      const offsetX = point.x - width / 2
+      const offsetY = point.y - height / 2
+      const insetX = Math.min(42, width / 4)
+      const insetY = Math.min(86, height / 4)
+      const ratio = Math.min(
+        (width / 2 - insetX) / Math.abs(offsetX),
+        (height / 2 - insetY) / Math.abs(offsetY),
+      )
+      offscreenCue.position.set(width / 2 + offsetX * ratio, height / 2 + offsetY * ratio)
+      offscreenCue.rotation = Math.atan2(offsetY, offsetX)
+      offscreenCue.visible = true
+    }
+
+    function clearPointer(immediate = false) {
+      pointer = undefined
+      pointerDirty = false
+      stars.setNearby(noNearbyStars)
+      if (hovered || immediate) {
+        hovered = null
+        stars.setHover(undefined)
+        callbacks.hoverNode?.(null, immediate)
+      }
+    }
+
+    function setHoverEnabled(enabled: boolean) {
+      if (signal.aborted || hoverEnabled === enabled) return
+      hoverEnabled = enabled
+      if (!enabled) clearPointer(true)
+    }
+
+    function interruptHover() {
+      resumeHoverAt = performance.now() + 135
+      clearPointer(true)
+    }
+
+    function movePointer(event: PointerEvent) {
+      if (
+        event.pointerType === 'touch' ||
+        event.buttons ||
+        camera.pause ||
+        !hoverEnabled ||
+        focusTarget !== undefined ||
+        performance.now() < resumeHoverAt
+      ) {
+        if (pointer || hovered) clearPointer(true)
+        return
+      }
+      pointer = { x: event.clientX, y: event.clientY }
+      pointerDirty = true
+    }
+
+    function drawCosmicEffects(ticker: Ticker) {
+      const animated = !document.hidden && !motionPreference?.matches && !coarsePointer?.matches
+      if (pointerDirty && pointer) {
+        pointerDirty = false
+        const bounds = app.canvas.getBoundingClientRect()
+        const { target, nearby } = inspectPointer(pointer.x, pointer.y, bounds, animated)
+        stars.setNearby(nearby)
+        const anchor = target && anchorForNode(target, bounds)
+        if (target && anchor) {
+          if (
+            hovered?.id !== target.id ||
+            hovered.anchor.x !== anchor.x ||
+            hovered.anchor.y !== anchor.y ||
+            hovered.anchor.width !== anchor.width ||
+            hovered.anchor.height !== anchor.height
+          ) {
+            hovered = { id: target.id, anchor }
+            stars.setHover(target.id)
+            callbacks.hoverNode?.(hovered)
+          }
+        } else if (hovered) {
+          hovered = null
+          stars.setHover(undefined)
+          callbacks.hoverNode?.(null, false)
+        }
+      }
+      stars.draw(Math.min(ticker.deltaMS, 50), animated)
+    }
 
     function cancelFocus() {
       if (focusTarget === undefined) return
@@ -195,6 +307,7 @@ export async function mountAtlasScene(
       cancelFocus()
       const node = nodesById.get(id)
       if (!node || !matchingIds.has(id)) return
+      clearPointer(true)
 
       const { fitScale, maxScale } = getAtlasFraming(
         scene.bounds,
@@ -236,14 +349,16 @@ export async function mountAtlasScene(
       const previous = matchingIds
       matchingIds = ids
       if (focusTarget !== undefined && !ids.has(focusTarget)) cancelFocus()
+      if (hovered && !ids.has(hovered.id)) clearPointer(true)
+      if (pointer) pointerDirty = true
       let changed = false
       let allMatch = true
-      for (const [id, sprite] of sprites) {
+      for (const { id } of scene.nodes) {
         const matches = ids.has(id)
         if (!matches) allMatch = false
         if (matches === previous.has(id)) continue
         changed = true
-        sprite.alpha = matches ? 1 : excludedAlpha
+        stars.setMatch(id, matches)
       }
       if (!changed) return
 
@@ -260,10 +375,13 @@ export async function mountAtlasScene(
         drawMarks(marks, (id) => !ids.has(id))
         drawMarks(matchingMarks, (id) => ids.has(id))
       }
+      stars.setSelected(selectedNode?.id)
+      stars.setCandidate(searchCandidate?.id)
+      positionOffscreenCue()
       updateSelectionLabel()
     }
 
-    function projectNode(node: AtlasSceneNode, bounds: DOMRect) {
+    function projectNode(node: { x: number; y: number }, bounds: DOMRect) {
       const point = camera.toScreen(node.x, node.y)
       return {
         x: (point.x / app.screen.width) * bounds.width,
@@ -271,24 +389,49 @@ export async function mountAtlasScene(
       }
     }
 
-    function hitNode(clientX: number, clientY: number): AtlasSceneNode | undefined {
-      const bounds = app.canvas.getBoundingClientRect()
+    function inspectPointer(clientX: number, clientY: number, bounds: DOMRect, proximity: boolean) {
       const x = clientX - bounds.left
       const y = clientY - bounds.top
-      if (x < 0 || y < 0 || x >= bounds.width || y >= bounds.height) return
+      if (x < 0 || y < 0 || x >= bounds.width || y >= bounds.height) {
+        return { target: undefined, nearby: noNearbyStars }
+      }
 
-      // The last matching glyph is drawn on top.
+      // The viewport can translate and scale, and the last matching core is drawn on top.
+      const origin = projectNode(projectionOrigin, bounds)
       const scaleX = (camera.scale.x * bounds.width) / app.screen.width
       const scaleY = (camera.scale.y * bounds.height) / app.screen.height
-      let hit: AtlasSceneNode | undefined
+      const nearest: { id: string; distance: number }[] = []
+      let target: AtlasSceneNode | undefined
       for (const node of scene.nodes) {
         if (!matchingIds.has(node.id)) continue
-        const point = projectNode(node, bounds)
+        const dx = x - origin.x - node.x * scaleX
+        const dy = y - origin.y - node.y * scaleY
         const radiusX = node.radius * scaleX
         const radiusY = node.radius * scaleY
-        if (((x - point.x) / radiusX) ** 2 + ((y - point.y) / radiusY) ** 2 <= 1) hit = node
+        if ((dx / radiusX) ** 2 + (dy / radiusY) ** 2 <= 1) target = node
+        if (!proximity || Math.abs(dx) >= proximityRadius || Math.abs(dy) >= proximityRadius) {
+          continue
+        }
+        const distance = dx * dx + dy * dy
+        if (distance >= proximityRadius ** 2) continue
+        const index = nearest.findIndex((entry) => distance < entry.distance)
+        if (index >= 0) nearest.splice(index, 0, { id: node.id, distance })
+        else if (nearest.length < proximityLimit) nearest.push({ id: node.id, distance })
+        if (nearest.length > proximityLimit) nearest.pop()
       }
-      return hit
+      const nearby = nearest.length
+        ? new Map(
+            nearest.map(({ id, distance }) => [
+              id,
+              (1 - Math.sqrt(distance) / proximityRadius) ** 2,
+            ]),
+          )
+        : noNearbyStars
+      return { target, nearby }
+    }
+
+    function hitNode(clientX: number, clientY: number) {
+      return inspectPointer(clientX, clientY, app.canvas.getBoundingClientRect(), false).target
     }
 
     function updateSelectionLabel() {
@@ -296,14 +439,15 @@ export async function mountAtlasScene(
       else updateSelectedPosition()
     }
 
+    function anchorForNode(node: AtlasSceneNode, bounds: DOMRect): NodeAnchor | null {
+      const { x, y } = projectNode(node, bounds)
+      const { width, height } = bounds
+      return x >= 0 && y >= 0 && x < width && y < height ? { x, y, width, height } : null
+    }
+
     function updateSelectedPosition() {
       if (!selectedNode || !matchingIds.has(selectedNode.id)) return
-      const bounds = app.canvas.getBoundingClientRect()
-      const { x, y } = projectNode(selectedNode, bounds)
-      const { width, height } = bounds
-      callbacks.positionLabel(
-        x >= 0 && y >= 0 && x < width && y < height ? { x, y, width, height } : null,
-      )
+      callbacks.positionLabel(anchorForNode(selectedNode, app.canvas.getBoundingClientRect()))
     }
 
     const layout = () => {
@@ -334,11 +478,14 @@ export async function mountAtlasScene(
       } finally {
         fitting = false
       }
+      if (pointer) pointerDirty = true
+      positionOffscreenCue()
       updateSelectedPosition()
     }
     function resetView() {
       if (signal.aborted || camera.pause) return
       cancelFocus()
+      clearPointer(true)
       hasNavigated = false
       layout()
     }
@@ -356,6 +503,7 @@ export async function mountAtlasScene(
       if (signal.aborted) return
       if (id !== focusTarget) cancelFocus()
       selectedNode = id === undefined ? undefined : nodesById.get(id)
+      stars.setSelected(selectedNode?.id)
       updateSelectionLabel()
     }
 
@@ -378,23 +526,54 @@ export async function mountAtlasScene(
       const paused = !enabled
       if (signal.aborted || camera.pause === paused) return
       camera.pause = paused
+      positionOffscreenCue()
       if (enabled) {
         disposeInput = enableInput()
         return
       }
 
       cancelFocus()
+      clearPointer(true)
       disposeInput()
       camera.input.clear()
     }
+
+    const hoverListeners = new AbortController()
+    const listenerOptions = { signal: hoverListeners.signal, passive: true }
+    app.canvas.addEventListener('pointermove', movePointer, listenerOptions)
+    app.canvas.addEventListener('pointerleave', () => clearPointer(), listenerOptions)
+    app.canvas.addEventListener(
+      'pointerdown',
+      (event) => {
+        if (event.pointerType === 'touch') interruptHover()
+      },
+      listenerOptions,
+    )
+    app.canvas.addEventListener('pointercancel', interruptHover, listenerOptions)
+    window.addEventListener('blur', interruptHover, listenerOptions)
+    document.addEventListener(
+      'visibilitychange',
+      () => {
+        if (document.hidden) clearPointer(true)
+      },
+      listenerOptions,
+    )
     camera.on('moved', updateSelectedPosition)
+    camera.on('moved', positionOffscreenCue)
+    camera.on('zoomed', positionOffscreenCue)
     camera.on('drag-start', cancelFocus)
+    camera.on('drag-start', interruptHover)
     camera.on('pinch-start', cancelFocus)
+    camera.on('pinch-start', interruptHover)
     camera.on('wheel-start', cancelFocus)
+    camera.on('wheel-start', interruptHover)
     camera.on('animate-end', finishFocus)
+    app.ticker.add(drawCosmicEffects, undefined, UPDATE_PRIORITY.LOW + 1)
     motionPreference?.addEventListener('change', handleMotionPreferenceChange)
     disposeInteractions = () => {
       motionPreference?.removeEventListener('change', handleMotionPreferenceChange)
+      hoverListeners.abort()
+      app.ticker.remove(drawCosmicEffects)
       cancelFocus()
       disposeInput()
     }
@@ -405,7 +584,16 @@ export async function mountAtlasScene(
     observer.observe(host)
     window.addEventListener('resize', layout)
     signal.addEventListener('abort', dispose, { once: true })
-    return { setSelection, setMatchingIds, setInputEnabled, focusNode, cancelFocus, resetView }
+    return {
+      setSelection,
+      setMatchingIds,
+      setInputEnabled,
+      setHoverEnabled,
+      setSearchCandidate,
+      focusNode,
+      cancelFocus,
+      resetView,
+    }
   } catch (error) {
     dispose()
     throw error
