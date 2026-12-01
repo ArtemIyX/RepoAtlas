@@ -32,6 +32,12 @@ const results = computed(() => {
   const catalog = model.value
   return catalog && filterRepositories(catalog.repositories, rankedIds.value, filters.value)
 })
+watch(
+  () => results.value?.matchingIds,
+  (ids) => {
+    if (ids) sceneSelection?.setMatchingIds(ids)
+  },
+)
 const tags = computed(() => {
   const labels = new Map<string, string>()
   for (const repository of model.value?.repositories ?? []) {
@@ -143,6 +149,7 @@ onMounted(async () => {
     )
     if (lifetime.signal.aborted) return
     sceneSelection = selection
+    if (results.value) sceneSelection.setMatchingIds(results.value.matchingIds)
     sceneSelection.setSelection(mapSelectedId.value)
     status.value = 'ready'
   } catch {

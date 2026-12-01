@@ -91,6 +91,8 @@ vi.mock('../atlas/mountAtlasScene', () => ({
 const mountScene = vi.mocked(mountAtlasScene)
 const createModel = vi.mocked(createAtlasSceneModel)
 const setSelection = vi.fn<AtlasSceneSelection['setSelection']>()
+const setMatchingIds = vi.fn<AtlasSceneSelection['setMatchingIds']>()
+const sceneHandle = { setSelection, setMatchingIds }
 const { createAtlasSceneModel: createScene } = await vi.importActual<
   typeof import('../atlas/createAtlasSceneModel')
 >('../atlas/createAtlasSceneModel')
@@ -98,10 +100,11 @@ const { createAtlasSceneModel: createScene } = await vi.importActual<
 describe('RepoAtlas', () => {
   beforeEach(() => {
     mountScene.mockReset()
-    mountScene.mockResolvedValue({ setSelection })
+    mountScene.mockResolvedValue(sceneHandle)
     createModel.mockReset()
     createModel.mockReturnValue(createScene(fixture))
     setSelection.mockReset()
+    setMatchingIds.mockReset()
   })
 
   it('passes the generated catalog to the runtime model', async () => {
@@ -126,7 +129,7 @@ describe('RepoAtlas', () => {
       const canvas = document.createElement('canvas')
       host.append(canvas)
       signal.addEventListener('abort', () => canvas.remove(), { once: true })
-      return { setSelection }
+      return sceneHandle
     })
     const container = document.createElement('div')
     const first = mount(App, { attachTo: container })
@@ -338,7 +341,7 @@ describe('RepoAtlas', () => {
       expect(setSelection).not.toHaveBeenCalled()
       if (unmount) wrapper.unmount()
 
-      finish({ setSelection })
+      finish(sceneHandle)
       await flushPromises()
       if (unmount) {
         expect(setSelection).not.toHaveBeenCalled()
@@ -348,6 +351,29 @@ describe('RepoAtlas', () => {
       }
     },
   )
+
+  it('gives a late-mounted map the latest complete matching set and follows subsequent queries', async () => {
+    let finish!: (selection: AtlasSceneSelection) => void
+    mountScene.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve
+      }),
+    )
+
+    const wrapper = mount(App)
+    await flushPromises()
+    await wrapper.get('#atlas-search').setValue('https://github.com/vitejs/vite')
+    expect(setMatchingIds).not.toHaveBeenCalled()
+
+    finish(sceneHandle)
+    await flushPromises()
+    expect(setMatchingIds).toHaveBeenCalledExactlyOnceWith(new Set(['vite']))
+
+    await wrapper.get('#atlas-search').setValue('https://github.com/vuejs/core')
+    expect(setMatchingIds).toHaveBeenLastCalledWith(new Set(['vue']))
+    expect(wrapper.find('[data-repository-id="vite"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
 
   it('distinguishes a catalog error from a renderer failure', async () => {
     createModel.mockImplementationOnce(() => {

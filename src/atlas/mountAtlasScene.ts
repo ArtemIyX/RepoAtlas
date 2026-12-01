@@ -18,7 +18,10 @@ interface AtlasSceneCallbacks {
 
 export interface AtlasSceneSelection {
   setSelection(id: string | undefined): void
+  setMatchingIds(ids: ReadonlySet<string>): void
 }
+
+const excludedAlpha = 0.18
 
 export async function mountAtlasScene(
   host: HTMLElement,
@@ -80,15 +83,26 @@ export async function mountAtlasScene(
         .stroke({ color: region.color, alpha: 0.25, width: 1.2 })
     }
 
-    const connections = new Graphics()
-    camera.addChild(connections)
     const nodesById = new Map(scene.nodes.map((node) => [node.id, node]))
-    for (const edge of scene.edges) {
-      const from = nodesById.get(edge.source)
-      const to = nodesById.get(edge.target)
-      if (from && to) connections.moveTo(from.x, from.y).lineTo(to.x, to.y)
+    const connections = new Graphics()
+    const matchingConnections = new Graphics()
+    camera.addChild(connections, matchingConnections)
+
+    function drawConnections(
+      graphics: Graphics,
+      isDrawn: (edge: AtlasSceneData['edges'][number]) => boolean = () => true,
+    ) {
+      graphics.clear()
+      for (const edge of scene.edges) {
+        if (!isDrawn(edge)) continue
+        const from = nodesById.get(edge.source)
+        const to = nodesById.get(edge.target)
+        if (from && to) graphics.moveTo(from.x, from.y).lineTo(to.x, to.y)
+      }
+      graphics.stroke({ color: 0x7187ac, width: 1.4, alpha: 0.55 })
     }
-    connections.stroke({ color: 0x7187ac, width: 1.4, alpha: 0.55 })
+    drawConnections(connections)
+    matchingConnections.visible = false
 
     for (const region of scene.regions) {
       const label = new Text({
@@ -115,14 +129,30 @@ export async function mountAtlasScene(
     } finally {
       glyph.destroy({ context: true })
     }
-    const marks = new Graphics()
+    const sprites = new Map<string, Sprite>()
     for (const node of scene.nodes) {
       const sprite = new Sprite({ texture: nodeTexture, anchor: 0.5 })
       sprite.position.set(node.x, node.y)
       sprite.setSize(node.radius * 2)
       sprite.tint = node.color
+      sprites.set(node.id, sprite)
       camera.addChild(sprite)
+    }
 
+    const marks = new Graphics()
+    const matchingMarks = new Graphics()
+    camera.addChild(marks, matchingMarks)
+    drawMarks(marks)
+    matchingMarks.visible = false
+
+    function drawMarks(graphics: Graphics, isDrawn: (id: string) => boolean = () => true) {
+      graphics.clear()
+      for (const node of scene.nodes) {
+        if (isDrawn(node.id)) drawProvenanceMark(graphics, node)
+      }
+    }
+
+    function drawProvenanceMark(marks: Graphics, node: AtlasSceneNode) {
       const { x, y, radius } = node
       if (node.origin === 'owned') {
         marks.circle(x, y, radius * 0.7).stroke({ color: 0x101826, width: radius * 0.15 })
@@ -137,8 +167,6 @@ export async function mountAtlasScene(
         marks.circle(x, y - radius * 0.35, radius * 0.23).fill(0xffe6a3)
       }
     }
-    camera.addChild(marks)
-
     let hasNavigated = false
     let fitting = false
     const markNavigated = () => {
@@ -148,6 +176,38 @@ export async function mountAtlasScene(
     camera.on('zoomed', markNavigated)
 
     let selectedNode: AtlasSceneNode | undefined
+    let matchingIds: ReadonlySet<string> = new Set(nodesById.keys())
+
+    function setMatchingIds(ids: ReadonlySet<string>) {
+      if (signal.aborted || ids === matchingIds) return
+      const previous = matchingIds
+      matchingIds = ids
+      let changed = false
+      let allMatch = true
+      for (const [id, sprite] of sprites) {
+        const matches = ids.has(id)
+        if (!matches) allMatch = false
+        if (matches === previous.has(id)) continue
+        changed = true
+        sprite.alpha = matches ? 1 : excludedAlpha
+      }
+      if (!changed) return
+
+      connections.alpha = marks.alpha = allMatch ? 1 : excludedAlpha
+      matchingConnections.visible = matchingMarks.visible = !allMatch
+      if (allMatch) {
+        drawConnections(connections)
+        drawMarks(marks)
+      } else {
+        const matchesEdge = ({ source, target }: AtlasSceneData['edges'][number]) =>
+          ids.has(source) && ids.has(target)
+        drawConnections(connections, (edge) => !matchesEdge(edge))
+        drawConnections(matchingConnections, matchesEdge)
+        drawMarks(marks, (id) => !ids.has(id))
+        drawMarks(matchingMarks, (id) => ids.has(id))
+      }
+      updateSelectionLabel()
+    }
 
     function projectNode(node: AtlasSceneNode, bounds: DOMRect) {
       const point = camera.toScreen(node.x, node.y)
@@ -168,6 +228,7 @@ export async function mountAtlasScene(
       const scaleY = (camera.scale.y * bounds.height) / app.screen.height
       let hit: AtlasSceneNode | undefined
       for (const node of scene.nodes) {
+        if (!matchingIds.has(node.id)) continue
         const point = projectNode(node, bounds)
         const radiusX = node.radius * scaleX
         const radiusY = node.radius * scaleY
@@ -176,8 +237,13 @@ export async function mountAtlasScene(
       return hit
     }
 
+    function updateSelectionLabel() {
+      if (!selectedNode || !matchingIds.has(selectedNode.id)) callbacks.positionLabel(null)
+      else updateSelectedPosition()
+    }
+
     function updateSelectedPosition() {
-      if (!selectedNode) return
+      if (!selectedNode || !matchingIds.has(selectedNode.id)) return
       const bounds = app.canvas.getBoundingClientRect()
       const { x, y } = projectNode(selectedNode, bounds)
       const { width, height } = bounds
@@ -227,8 +293,7 @@ export async function mountAtlasScene(
     function setSelection(id: string | undefined) {
       if (signal.aborted) return
       selectedNode = id === undefined ? undefined : nodesById.get(id)
-      if (selectedNode) updateSelectedPosition()
-      else callbacks.positionLabel(null)
+      updateSelectionLabel()
     }
 
     const disposeInput = bindAtlasInput(app.canvas, {
@@ -250,7 +315,7 @@ export async function mountAtlasScene(
     observer.observe(host)
     window.addEventListener('resize', layout)
     signal.addEventListener('abort', dispose, { once: true })
-    return { setSelection }
+    return { setSelection, setMatchingIds }
   } catch (error) {
     dispose()
     throw error
