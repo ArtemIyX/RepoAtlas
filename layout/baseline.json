@@ -1,0 +1,243 @@
+{
+  "layout": {
+    "bounds": {
+      "maxX": 1178.698,
+      "maxY": 843.044,
+      "minX": 0,
+      "minY": 0
+    },
+    "clusters": [
+      {
+        "bounds": {
+          "maxX": 349.492,
+          "maxY": 349.492,
+          "minX": 48,
+          "minY": 48
+        },
+        "categoryId": "frameworks",
+        "center": {
+          "x": 198.746,
+          "y": 198.746
+        },
+        "radius": 150.746
+      },
+      {
+        "bounds": {
+          "maxX": 805.874,
+          "maxY": 344.382,
+          "minX": 509.492,
+          "minY": 48
+        },
+        "categoryId": "tooling",
+        "center": {
+          "x": 657.683,
+          "y": 196.191
+        },
+        "radius": 148.191
+      },
+      {
+        "bounds": {
+          "maxX": 333.552,
+          "maxY": 795.044,
+          "minX": 48,
+          "minY": 509.492
+        },
+        "categoryId": "quality",
+        "center": {
+          "x": 190.776,
+          "y": 652.268
+        },
+        "radius": 142.776
+      },
+      {
+        "bounds": {
+          "maxX": 737.018,
+          "maxY": 752.958,
+          "minX": 493.552,
+          "minY": 509.492
+        },
+        "categoryId": "visualization",
+        "center": {
+          "x": 615.285,
+          "y": 631.225
+        },
+        "radius": 121.733
+      },
+      {
+        "bounds": {
+          "maxX": 1130.698,
+          "maxY": 743.172,
+          "minX": 897.018,
+          "minY": 509.492
+        },
+        "categoryId": "validation",
+        "center": {
+          "x": 1013.858,
+          "y": 626.332
+        },
+        "radius": 116.84
+      }
+    ],
+    "nodes": [
+      {
+        "id": "ajv",
+        "radius": 12,
+        "x": 990.099,
+        "y": 606.528
+      },
+      {
+        "id": "d3",
+        "radius": 12,
+        "x": 663.479,
+        "y": 607.38
+      },
+      {
+        "id": "dom-testing-library",
+        "radius": 12,
+        "x": 198.052,
+        "y": 651.09
+      },
+      {
+        "id": "esbuild",
+        "radius": 12,
+        "x": 652.86,
+        "y": 181.39
+      },
+      {
+        "id": "eslint",
+        "radius": 12,
+        "x": 134.886,
+        "y": 730.41
+      },
+      {
+        "id": "oxc",
+        "radius": 12,
+        "x": 178.639,
+        "y": 553.699
+      },
+      {
+        "id": "parcel",
+        "radius": 12,
+        "x": 629.58,
+        "y": 264.018
+      },
+      {
+        "id": "pixijs",
+        "radius": 12,
+        "x": 552.59,
+        "y": 656.284
+      },
+      {
+        "id": "playwright",
+        "radius": 12,
+        "x": 253.589,
+        "y": 729.796
+      },
+      {
+        "id": "preact",
+        "radius": 12,
+        "x": 216.216,
+        "y": 207.777
+      },
+      {
+        "id": "prettier",
+        "radius": 12,
+        "x": 95.789,
+        "y": 634.053
+      },
+      {
+        "id": "react",
+        "radius": 12,
+        "x": 131.359,
+        "y": 276.747
+      },
+      {
+        "id": "rollup",
+        "radius": 12,
+        "x": 650.274,
+        "y": 89.35
+      },
+      {
+        "id": "solid",
+        "radius": 12,
+        "x": 183.226,
+        "y": 89.901
+      },
+      {
+        "id": "svelte",
+        "radius": 12,
+        "x": 231.578,
+        "y": 275.719
+      },
+      {
+        "id": "three-js",
+        "radius": 12,
+        "x": 588.82,
+        "y": 561.013
+      },
+      {
+        "id": "typescript",
+        "radius": 12,
+        "x": 723.58,
+        "y": 280.987
+      },
+      {
+        "id": "valibot",
+        "radius": 12,
+        "x": 957.227,
+        "y": 677.076
+      },
+      {
+        "id": "vis-network",
+        "radius": 12,
+        "x": 656.653,
+        "y": 700.786
+      },
+      {
+        "id": "vite",
+        "radius": 12,
+        "x": 554.627,
+        "y": 179.825
+      },
+      {
+        "id": "vitest",
+        "radius": 12,
+        "x": 284.076,
+        "y": 611.109
+      },
+      {
+        "id": "vue",
+        "radius": 12,
+        "x": 135.52,
+        "y": 178.485
+      },
+      {
+        "id": "vue-router",
+        "radius": 12,
+        "x": 268.3,
+        "y": 152.74
+      },
+      {
+        "id": "webpack",
+        "radius": 12,
+        "x": 736.437,
+        "y": 180.23
+      },
+      {
+        "id": "yup",
+        "radius": 12,
+        "x": 1049.739,
+        "y": 560.752
+      },
+      {
+        "id": "zod",
+        "radius": 12,
+        "x": 1066.694,
+        "y": 671.423
+      }
+    ]
+  },
+  "layoutAlgorithmVersion": 1,
+  "layoutFingerprint": "ebd93f92cee7c60eb279563c6333d88cd252710b3be83d36f2f215e5394ee6da",
+  "schemaVersion": 1
+}

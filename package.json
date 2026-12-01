@@ -9,6 +9,8 @@
     "preview": "vite preview",
     "test:unit": "vitest",
     "validate:data": "node scripts/validate-catalog.ts",
+    "generate:atlas": "node scripts/generate-atlas.ts",
+    "layout:refresh": "node scripts/generate-atlas.ts --refresh-baseline",
     "build-only": "vite build",
     "type-check": "vue-tsc --build",
     "lint": "run-s \"lint:*\"",
