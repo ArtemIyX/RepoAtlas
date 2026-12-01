@@ -37,7 +37,7 @@ function child<T extends Container>(parent: Container, label: string) {
 
 describe('cosmic category regions', () => {
   it('shares one gradient behind connections and keeps true member counts in separate labels', () => {
-    const { parent, handle, bake } = setup()
+    const { parent, input, handle, bake } = setup()
     expect(bake).toHaveBeenCalledOnce()
     expect(parent.children.map(({ label }) => label)).toEqual([
       'Back layer',
@@ -48,6 +48,8 @@ describe('cosmic category regions', () => {
     const tools = child<Text>(parent, 'Category label: tools')
     const apps = child<Text>(parent, 'Category label: apps')
     expect(tools.text).toBe('TOOLS\n2 repositories')
+    expect(tools.anchor.y).toBe(1)
+    expect(tools.y).toBeLessThan(input[0]!.bounds.minY)
     expect(apps.text).toBe('APPS\n1 repository')
 
     handle.setMatchingIds(new Set(['test', 'outside']))

@@ -92,8 +92,8 @@ export function createCosmicRegions(
         lineHeight: 20,
       },
     })
-    label.anchor.set(0.5, 0)
-    label.position.set(x, y - radius + 10)
+    label.anchor.set(0.5, 1)
+    label.position.set(x, y - radius - 8)
     labels.addChild(label)
 
     const visual = {
