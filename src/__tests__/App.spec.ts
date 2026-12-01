@@ -3,7 +3,62 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../App.vue'
 import generatedAtlas from '../generated/atlas.json'
 import { createAtlasSceneModel } from '../atlas/createAtlasSceneModel'
-import { mountAtlasScene } from '../atlas/mountAtlasScene'
+import { mountAtlasScene, type AtlasSceneSelection } from '../atlas/mountAtlasScene'
+import type { GeneratedAtlas } from '../domain/generatedAtlas'
+import type { Repository } from '../domain/types'
+
+function repo(id: string, owner: string, name: string, purpose: string): Repository {
+  return {
+    id,
+    owner,
+    name,
+    purpose,
+    url: `https://github.com/${owner}/${name}`,
+    description: '',
+    aliases: [],
+    tags: [],
+    primaryCategoryId: 'tools',
+    secondaryCategoryIds: [],
+    origin: 'external',
+    starred: false,
+    featured: false,
+    archived: false,
+  }
+}
+
+const fixture: GeneratedAtlas = {
+  schemaVersion: 1,
+  catalogHash: 'a'.repeat(64),
+  layoutAlgorithmVersion: 1,
+  config: {
+    schemaVersion: 1,
+    title: 'Test catalog',
+    subtitle: '',
+    theme: 'dark',
+    layout: { algorithmVersion: 1, seed: 1, nodeSpacing: 40, clusterSpacing: 40, ticks: 20 },
+  },
+  categories: [{ id: 'tools', name: 'Tools', color: '#34D399', order: 0 }],
+  repositories: [
+    repo('vue', 'vuejs', 'core', 'Build interactive interfaces.'),
+    repo('vite', 'vitejs', 'vite', 'Build and preview web projects.'),
+  ],
+  relationships: [{ id: 'tool-pair', source: 'vue', target: 'vite', type: 'related-to' }],
+  layout: {
+    bounds: { minX: -50, minY: -50, maxX: 50, maxY: 50 },
+    nodes: [
+      { id: 'vue', x: -18, y: 0, radius: 8 },
+      { id: 'vite', x: 18, y: 0, radius: 8 },
+    ],
+    clusters: [
+      {
+        categoryId: 'tools',
+        center: { x: 0, y: 0 },
+        radius: 40,
+        bounds: { minX: -40, minY: -40, maxX: 40, maxY: 40 },
+      },
+    ],
+  },
+}
 
 vi.mock('../atlas/createAtlasSceneModel', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../atlas/createAtlasSceneModel')>()
@@ -16,11 +71,35 @@ vi.mock('../atlas/mountAtlasScene', () => ({
 
 const mountScene = vi.mocked(mountAtlasScene)
 const createModel = vi.mocked(createAtlasSceneModel)
+const setSelection = vi.fn<AtlasSceneSelection['setSelection']>()
+const { createAtlasSceneModel: createScene } = await vi.importActual<
+  typeof import('../atlas/createAtlasSceneModel')
+>('../atlas/createAtlasSceneModel')
 
 describe('RepoAtlas', () => {
   beforeEach(() => {
     mountScene.mockReset()
-    createModel.mockClear()
+    mountScene.mockResolvedValue({ setSelection })
+    createModel.mockReset()
+    createModel.mockReturnValue(createScene(fixture))
+    setSelection.mockReset()
+  })
+
+  it('passes the generated catalog to the runtime model', async () => {
+    createModel.mockImplementationOnce(createScene)
+    const wrapper = mount(App)
+    await flushPromises()
+
+    expect(createModel).toHaveBeenCalledExactlyOnceWith(generatedAtlas)
+    expect(wrapper.get('h1').text()).toBe(generatedAtlas.config.title)
+    const count = generatedAtlas.repositories.length
+    expect(wrapper.text()).toContain(`${count} repositories`)
+    if (count === 0) {
+      expect(mountScene).not.toHaveBeenCalled()
+    } else {
+      expect(mountScene.mock.lastCall?.[3].nodes).toHaveLength(count)
+    }
+    wrapper.unmount()
   })
 
   it('mounts a canvas, then removes it before mounting a new scene', async () => {
@@ -28,14 +107,15 @@ describe('RepoAtlas', () => {
       const canvas = document.createElement('canvas')
       host.append(canvas)
       signal.addEventListener('abort', () => canvas.remove(), { once: true })
+      return { setSelection }
     })
     const container = document.createElement('div')
     const first = mount(App, { attachTo: container })
 
     await flushPromises()
-    expect(first.get('h1').text()).toBe(generatedAtlas.config.title)
-    expect(first.text()).toContain(`${generatedAtlas.repositories.length} repositories`)
-    expect(mountScene.mock.lastCall?.[3].nodes).toHaveLength(generatedAtlas.repositories.length)
+    expect(first.get('h1').text()).toBe(fixture.config.title)
+    expect(first.text()).toContain(`${fixture.repositories.length} repositories`)
+    expect(mountScene.mock.lastCall?.[3].nodes).toHaveLength(fixture.repositories.length)
     expect(container.querySelectorAll('canvas')).toHaveLength(1)
     expect(first.find('[role="status"]').exists()).toBe(false)
 
@@ -61,7 +141,6 @@ describe('RepoAtlas', () => {
   })
 
   it('shows the selected label and hides it when its anchor leaves the map', async () => {
-    mountScene.mockResolvedValueOnce()
     const wrapper = mount(App)
     await flushPromises()
     const call = mountScene.mock.lastCall
@@ -77,6 +156,11 @@ describe('RepoAtlas', () => {
     expect(label.text()).toBe('vuejs/core')
     expect(label.attributes('data-node-id')).toBe('vue')
     expect(label.attributes('style')).toContain('--anchor-x: 120px')
+    expect(wrapper.get<HTMLSelectElement>('#atlas-repository').element.value).toBe('vue')
+    expect(wrapper.get('.atlas-repository-summary h2').text()).toBe('vuejs/core')
+    expect(wrapper.get('.atlas-repository-summary a').attributes('href')).toBe(
+      'https://github.com/vuejs/core',
+    )
 
     callbacks.positionLabel({ x: 75, y: 40, width: 400, height: 300 })
     await wrapper.vm.$nextTick()
@@ -85,8 +169,94 @@ describe('RepoAtlas', () => {
     callbacks.positionLabel(null)
     await wrapper.vm.$nextTick()
     expect(wrapper.find('.atlas-node-label').exists()).toBe(false)
+    expect(wrapper.get('.atlas-repository-summary h2').text()).toBe('vuejs/core')
     wrapper.unmount()
   })
+
+  it('selects a repository through its labeled HTML control and shows plain details', async () => {
+    const wrapper = mount(App)
+    await flushPromises()
+    expect(wrapper.get('label[for="atlas-repository"]').text()).toBe('Repository')
+    setSelection.mockClear()
+
+    await wrapper.get('#atlas-repository').setValue('vite')
+
+    expect(setSelection).toHaveBeenCalledExactlyOnceWith('vite')
+    expect(wrapper.get('.atlas-repository-summary h2').text()).toBe('vitejs/vite')
+    expect(wrapper.get('.atlas-repository-summary p').text()).toBe(
+      fixture.repositories.find(({ id }) => id === 'vite')?.purpose,
+    )
+    const link = wrapper.get('.atlas-repository-summary a')
+    expect(link.text()).toBe('Open on GitHub')
+    expect(link.attributes('href')).toBe('https://github.com/vitejs/vite')
+    expect(link.attributes('target')).toBeUndefined()
+
+    await wrapper.get('#atlas-repository').setValue('')
+    expect(setSelection).toHaveBeenLastCalledWith(undefined)
+    expect(wrapper.find('.atlas-repository-summary').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('renders authored metadata as text', async () => {
+    const purpose = '<em>Curated purpose</em>'
+    const model = createScene({
+      ...fixture,
+      repositories: fixture.repositories.map((repo) =>
+        repo.id === 'vue' ? { ...repo, purpose } : repo,
+      ),
+    })
+    createModel.mockReturnValueOnce(model)
+    const wrapper = mount(App)
+    await flushPromises()
+    await wrapper.get('#atlas-repository').setValue('vue')
+
+    expect(wrapper.get('.atlas-repository-summary p').text()).toBe(purpose)
+    expect(wrapper.find('.atlas-repository-summary em').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('keeps the catalog selector and link usable when WebGL is unavailable', async () => {
+    mountScene.mockRejectedValueOnce(new Error('WebGL unavailable'))
+    const wrapper = mount(App)
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toContain('The map renderer could not start')
+
+    await wrapper.get('#atlas-repository').setValue('vue')
+    expect(wrapper.get('.atlas-repository-summary a').attributes('href')).toBe(
+      'https://github.com/vuejs/core',
+    )
+    expect(setSelection).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it.each([false, true])(
+    'handles keyboard selection before the renderer is ready (unmount=%s)',
+    async (unmount) => {
+      let finish!: (selection: AtlasSceneSelection) => void
+      mountScene.mockReturnValueOnce(
+        new Promise((resolve) => {
+          finish = resolve
+        }),
+      )
+
+      const wrapper = mount(App)
+      await flushPromises()
+      await wrapper.get('#atlas-repository').setValue('vue')
+      await wrapper.get('#atlas-repository').setValue('vite')
+      expect(wrapper.get('.atlas-repository-summary h2').text()).toBe('vitejs/vite')
+      expect(setSelection).not.toHaveBeenCalled()
+      if (unmount) wrapper.unmount()
+
+      finish({ setSelection })
+      await flushPromises()
+      if (unmount) {
+        expect(setSelection).not.toHaveBeenCalled()
+      } else {
+        expect(setSelection).toHaveBeenCalledExactlyOnceWith('vite')
+        wrapper.unmount()
+      }
+    },
+  )
 
   it('distinguishes a catalog error from a renderer failure', async () => {
     createModel.mockImplementationOnce(() => {
@@ -95,16 +265,24 @@ describe('RepoAtlas', () => {
     const wrapper = mount(App)
     await flushPromises()
     expect(wrapper.get('[role="alert"]').text()).toBe('The published catalog could not be loaded.')
+    expect(wrapper.find('#atlas-repository').exists()).toBe(false)
     expect(mountScene).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 
   it('shows an empty state without starting the renderer', async () => {
-    const model = createAtlasSceneModel(generatedAtlas)
-    createModel.mockReturnValueOnce({ ...model, scene: { ...model.scene, nodes: [] } })
+    createModel.mockReturnValueOnce(
+      createScene({
+        ...fixture,
+        repositories: [],
+        relationships: [],
+        layout: { ...fixture.layout, nodes: [], clusters: [] },
+      }),
+    )
     const wrapper = mount(App)
     await flushPromises()
     expect(wrapper.get('[role="status"]').text()).toBe('The catalog has no repositories yet.')
+    expect(wrapper.find('#atlas-repository').exists()).toBe(false)
     expect(mountScene).not.toHaveBeenCalled()
     wrapper.unmount()
   })

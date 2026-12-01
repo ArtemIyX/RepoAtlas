@@ -16,12 +16,16 @@ interface AtlasSceneCallbacks {
   positionLabel: (anchor: NodeAnchor | null) => void
 }
 
+export interface AtlasSceneSelection {
+  setSelection(id: string | undefined): void
+}
+
 export async function mountAtlasScene(
   host: HTMLElement,
   signal: AbortSignal,
   callbacks: AtlasSceneCallbacks,
   scene: AtlasSceneData,
-): Promise<void> {
+): Promise<AtlasSceneSelection> {
   const app = new Application()
   let viewport: Viewport | undefined
   let nodeTexture: Texture | undefined
@@ -220,12 +224,18 @@ export async function mountAtlasScene(
       `Map of ${scene.nodes.length} repositories connected by lines`,
     )
     host.append(app.canvas)
+    function setSelection(id: string | undefined) {
+      if (signal.aborted) return
+      selectedNode = id === undefined ? undefined : nodesById.get(id)
+      if (selectedNode) updateSelectedPosition()
+      else callbacks.positionLabel(null)
+    }
+
     const disposeInput = bindAtlasInput(app.canvas, {
       hitNode,
       selectNode(node) {
-        selectedNode = node
         callbacks.selectNode(node)
-        updateSelectedPosition()
+        setSelection(node.id)
       },
     })
     camera.on('moved', updateSelectedPosition)
@@ -240,6 +250,7 @@ export async function mountAtlasScene(
     observer.observe(host)
     window.addEventListener('resize', layout)
     signal.addEventListener('abort', dispose, { once: true })
+    return { setSelection }
   } catch (error) {
     dispose()
     throw error
