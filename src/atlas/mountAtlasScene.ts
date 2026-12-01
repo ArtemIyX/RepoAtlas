@@ -19,6 +19,7 @@ interface AtlasSceneCallbacks {
 export interface AtlasSceneSelection {
   setSelection(id: string | undefined): void
   setMatchingIds(ids: ReadonlySet<string>): void
+  setInputEnabled(enabled: boolean): void
   focusNode(id: string): void
   cancelFocus(): void
   resetView(): void
@@ -75,7 +76,6 @@ export async function mountAtlasScene(
     })
     viewport = camera
     app.stage.addChild(camera)
-    camera.drag({ mouseButtons: 'left', wheel: false }).pinch().wheel({ trackpadPinch: true })
 
     const regions = new Graphics()
     camera.addChild(regions)
@@ -191,7 +191,7 @@ export async function mountAtlasScene(
     }
 
     function focusNode(id: string) {
-      if (signal.aborted) return
+      if (signal.aborted || camera.pause) return
       cancelFocus()
       const node = nodesById.get(id)
       if (!node || !matchingIds.has(id)) return
@@ -337,7 +337,7 @@ export async function mountAtlasScene(
       updateSelectedPosition()
     }
     function resetView() {
-      if (signal.aborted) return
+      if (signal.aborted || camera.pause) return
       cancelFocus()
       hasNavigated = false
       layout()
@@ -359,14 +359,34 @@ export async function mountAtlasScene(
       updateSelectionLabel()
     }
 
-    const disposeInput = bindAtlasInput(app.canvas, {
-      hitNode,
-      selectNode(node) {
-        cancelFocus()
-        callbacks.selectNode(node)
-        setSelection(node.id)
-      },
-    })
+    function enableInput() {
+      // A paused viewport retains gesture plugin state. Installing fresh plugins
+      // on resume prevents a press from before the dialog from continuing.
+      camera.drag({ mouseButtons: 'left', wheel: false }).pinch().wheel({ trackpadPinch: true })
+      return bindAtlasInput(app.canvas, {
+        hitNode,
+        selectNode(node) {
+          cancelFocus()
+          callbacks.selectNode(node)
+          setSelection(node.id)
+        },
+      })
+    }
+
+    let disposeInput = enableInput()
+    function setInputEnabled(enabled: boolean) {
+      const paused = !enabled
+      if (signal.aborted || camera.pause === paused) return
+      camera.pause = paused
+      if (enabled) {
+        disposeInput = enableInput()
+        return
+      }
+
+      cancelFocus()
+      disposeInput()
+      camera.input.clear()
+    }
     camera.on('moved', updateSelectedPosition)
     camera.on('drag-start', cancelFocus)
     camera.on('pinch-start', cancelFocus)
@@ -385,7 +405,7 @@ export async function mountAtlasScene(
     observer.observe(host)
     window.addEventListener('resize', layout)
     signal.addEventListener('abort', dispose, { once: true })
-    return { setSelection, setMatchingIds, focusNode, cancelFocus, resetView }
+    return { setSelection, setMatchingIds, setInputEnabled, focusNode, cancelFocus, resetView }
   } catch (error) {
     dispose()
     throw error

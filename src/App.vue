@@ -2,27 +2,31 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { createAtlasSceneModel } from './atlas/createAtlasSceneModel'
 import type { AtlasSceneSelection, NodeAnchor } from './atlas/mountAtlasScene'
+import RepositoryDetailsDialog from './components/RepositoryDetailsDialog.vue'
 import RepositoryDiscovery from './components/RepositoryDiscovery.vue'
 import {
   defaultDiscoveryFilters,
   discoveryTagKey,
   filterRepositories,
 } from './domain/discoveryFilters'
+import { getRepositoryDetails } from './domain/repositoryDetails'
 import { createRepositorySearch } from './domain/repositorySearch'
 import generatedAtlas from './generated/atlas.json'
 
 const canvasHost = ref<HTMLElement | null>(null)
+const mapRegion = ref<HTMLElement | null>(null)
 const status = ref<'loading' | 'ready' | 'empty' | 'catalog-error' | 'renderer-error'>('loading')
 const lifetime = new AbortController()
 const model = shallowRef<ReturnType<typeof createAtlasSceneModel>>()
 const selectedRepositoryId = ref<string>()
+const focusedRepositoryId = ref<string>()
 const anchor = shallowRef<NodeAnchor | null>(null)
 const discoveryPanel = ref<InstanceType<typeof RepositoryDiscovery> | null>(null)
-const selectedHeading = ref<HTMLElement | null>(null)
+const detailsDialog = ref<InstanceType<typeof RepositoryDetailsDialog> | null>(null)
 const query = ref('')
 const filters = shallowRef(defaultDiscoveryFilters)
 let sceneSelection: AtlasSceneSelection | undefined
-let pendingFocusId: string | undefined
+let detailsOpener: HTMLElement | undefined
 
 const search = computed(() => {
   const catalog = model.value
@@ -50,46 +54,68 @@ const tags = computed(() => {
   return [...labels.values()].sort()
 })
 
-const selectedRepository = computed(() => {
+const selectedDetails = computed(() => {
   const id = selectedRepositoryId.value
-  return id === undefined ? undefined : model.value?.catalog.getRepository(id)
+  const catalog = model.value?.catalog
+  return id && catalog ? getRepositoryDetails(catalog, id) : undefined
 })
 
 const mapSelectedId = computed(() => {
-  const id = selectedRepositoryId.value
+  const id = selectedRepositoryId.value ?? focusedRepositoryId.value
   return id && results.value?.matchingIds.has(id) ? id : undefined
 })
+const mapSelectedRepository = computed(() =>
+  mapSelectedId.value ? model.value?.catalog.getRepository(mapSelectedId.value) : undefined,
+)
 
 watch(
   mapSelectedId,
   (id) => {
-    if (pendingFocusId !== id) pendingFocusId = undefined
     anchor.value = null
     sceneSelection?.setSelection(id)
   },
   { flush: 'sync' },
 )
 
-async function selectFromList(id: string, focusDetails: boolean) {
-  if (!results.value?.matchingIds.has(id)) return
+function openRepository(id: string, opener?: HTMLElement) {
+  if (!model.value?.catalog.getRepository(id)) return
+  if (!selectedRepositoryId.value) detailsOpener = opener
+  sceneSelection?.setInputEnabled(false)
   selectedRepositoryId.value = id
-  if (sceneSelection) sceneSelection.focusNode(id)
-  else if (status.value === 'loading') pendingFocusId = id
-  if (focusDetails) {
-    await nextTick()
-    selectedHeading.value?.focus()
+  focusedRepositoryId.value = undefined
+}
+
+function selectFromList(id: string, opener: HTMLElement) {
+  if (results.value?.matchingIds.has(id)) openRepository(id, opener)
+}
+
+async function closeRepository(restoreFocus = true) {
+  if (!selectedRepositoryId.value) return
+  const opener = detailsOpener
+  detailsOpener = undefined
+  selectedRepositoryId.value = undefined
+  await nextTick()
+  if (selectedRepositoryId.value || lifetime.signal.aborted) return
+  sceneSelection?.setInputEnabled(true)
+  if (restoreFocus) {
+    if (opener?.isConnected) opener.focus()
+    else discoveryPanel.value?.focusResult()
   }
 }
 
-async function clearSelection() {
-  const id = selectedRepositoryId.value
-  selectedRepositoryId.value = undefined
-  await nextTick()
-  discoveryPanel.value?.focusResult(id)
+async function focusRepositoryOnMap() {
+  const id = mapSelectedId.value
+  if (!id || !sceneSelection) return
+  await closeRepository(false)
+  if (selectedRepositoryId.value || lifetime.signal.aborted || !results.value?.matchingIds.has(id))
+    return
+  focusedRepositoryId.value = id
+  mapRegion.value?.focus()
+  sceneSelection.focusNode(id)
 }
 
 async function revealSelectedRepository() {
-  const repository = selectedRepository.value
+  const repository = selectedDetails.value?.repository
   if (!repository) return
   const { categoryIds, provenance, tags, includeArchived } = filters.value
   const categoryMatches = categoryIds.some(
@@ -107,7 +133,7 @@ async function revealSelectedRepository() {
     includeArchived: includeArchived || repository.archived,
   }
   await nextTick()
-  selectedHeading.value?.focus()
+  detailsDialog.value?.focusHeading()
 }
 
 const labelStyle = computed(() => {
@@ -144,7 +170,9 @@ onMounted(async () => {
       lifetime.signal,
       {
         selectNode(node) {
-          if (results.value?.matchingIds.has(node.id)) selectedRepositoryId.value = node.id
+          if (!selectedRepositoryId.value && results.value?.matchingIds.has(node.id)) {
+            openRepository(node.id)
+          }
         },
         positionLabel(position) {
           anchor.value = mapSelectedId.value ? position : null
@@ -156,14 +184,10 @@ onMounted(async () => {
     sceneSelection = selection
     if (results.value) sceneSelection.setMatchingIds(results.value.matchingIds)
     sceneSelection.setSelection(mapSelectedId.value)
-    if (pendingFocusId && pendingFocusId === mapSelectedId.value) {
-      sceneSelection.focusNode(pendingFocusId)
-    }
+    sceneSelection.setInputEnabled(!selectedRepositoryId.value)
     status.value = 'ready'
   } catch {
     if (!lifetime.signal.aborted) status.value = 'renderer-error'
-  } finally {
-    pendingFocusId = undefined
   }
 })
 
@@ -194,47 +218,22 @@ onBeforeUnmount(() => lifetime.abort())
           :results="results"
           :categories="model.categories"
           :tags="tags"
-          :selected-id="selectedRepositoryId"
+          :selected-id="selectedRepositoryId ?? focusedRepositoryId"
           @select="selectFromList"
         />
-        <section
-          v-if="selectedRepository"
-          id="atlas-repository-details"
-          class="atlas-repository-summary"
-          aria-label="Repository details"
-        >
-          <h2 ref="selectedHeading" tabindex="-1">
-            {{ selectedRepository.owner }}/{{ selectedRepository.name }}
-          </h2>
-          <p v-if="selectedRepository.purpose || selectedRepository.description">
-            {{ selectedRepository.purpose || selectedRepository.description }}
-          </p>
-          <template v-if="!mapSelectedId">
-            <p>This repository is outside the current results.</p>
-            <button type="button" class="atlas-action" @click="revealSelectedRepository">
-              Show in results
-            </button>
-          </template>
-          <div class="atlas-repository-actions">
-            <a :href="selectedRepository.url">Open on GitHub</a>
-            <button type="button" class="atlas-action" @click="clearSelection">
-              Clear selection
-            </button>
-          </div>
-        </section>
       </div>
 
-      <section class="atlas-map" aria-label="Repository map">
+      <section ref="mapRegion" class="atlas-map" tabindex="-1" aria-label="Repository map">
         <div ref="canvasHost" class="atlas-canvas"></div>
         <p
-          v-if="mapSelectedId && selectedRepository && anchor"
+          v-if="mapSelectedRepository && anchor"
           class="atlas-node-label"
           :class="{ 'atlas-node-label-below': anchor.y < 42 }"
-          :data-node-id="selectedRepository.id"
+          :data-node-id="mapSelectedRepository.id"
           :style="labelStyle"
           role="status"
         >
-          {{ selectedRepository.owner }}/{{ selectedRepository.name }}
+          {{ mapSelectedRepository.owner }}/{{ mapSelectedRepository.name }}
         </p>
         <p v-if="status === 'loading'" class="atlas-status" role="status">Loading the map…</p>
         <p v-else-if="status === 'empty'" class="atlas-status" role="status">
@@ -248,6 +247,16 @@ onBeforeUnmount(() => lifetime.abort())
         </p>
       </section>
     </div>
+    <RepositoryDetailsDialog
+      v-if="selectedDetails"
+      ref="detailsDialog"
+      :details="selectedDetails"
+      :outside-results="mapSelectedId === undefined"
+      :can-focus="status === 'ready'"
+      @close="closeRepository()"
+      @reveal="revealSelectedRepository"
+      @focus="focusRepositoryOnMap"
+    />
   </main>
 </template>
 
@@ -350,38 +359,6 @@ body {
 
 .atlas-action:hover {
   border-color: var(--atlas-focus);
-}
-
-.atlas-repository-summary {
-  margin-block-start: 1rem;
-  padding-block-start: 1rem;
-  border-block-start: 1px solid var(--atlas-border);
-}
-
-.atlas-repository-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem 1rem;
-}
-
-.atlas-repository-summary h2 {
-  margin: 0;
-  font-size: 1.125rem;
-}
-
-.atlas-repository-summary p {
-  margin-block: 0.5rem;
-  color: var(--atlas-muted);
-  line-height: 1.5;
-}
-
-.atlas-repository-summary a {
-  display: inline-flex;
-  align-items: center;
-  min-block-size: 2.75rem;
-  color: var(--atlas-focus);
-  text-underline-offset: 0.2em;
 }
 
 .atlas-map {

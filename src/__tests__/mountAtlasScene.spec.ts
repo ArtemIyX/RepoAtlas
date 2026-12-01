@@ -37,6 +37,8 @@ vi.mock('pixi-viewport', async () => {
   const { Container } = await import('pixi.js')
   class TestViewport extends Container {
     center = { x: 200, y: 150 }
+    pause = false
+    input = { clear: vi.fn<() => void>() }
     plugins = { removeAll() {}, remove: vi.fn<(name: string) => void>() }
     animate = vi.fn<Viewport['animate']>(() => this as unknown as Viewport)
     setZoom = vi.fn<Viewport['setZoom']>(() => this as unknown as Viewport)
@@ -47,17 +49,9 @@ vi.mock('pixi-viewport', async () => {
       captureCamera(this as unknown as Viewport)
     }
 
-    drag() {
-      return this
-    }
-
-    pinch() {
-      return this
-    }
-
-    wheel() {
-      return this
-    }
+    drag = vi.fn<Viewport['drag']>(() => this as unknown as Viewport)
+    pinch = vi.fn<Viewport['pinch']>(() => this as unknown as Viewport)
+    wheel = vi.fn<Viewport['wheel']>(() => this as unknown as Viewport)
 
     clampZoom() {}
     resize() {}
@@ -133,6 +127,43 @@ async function setup(reducedMotion = false) {
 
   return { camera, callbacks, handle, pointer, abort, motionPreference }
 }
+
+describe('map input suspension', () => {
+  it('cancels focus and drops an in-progress press until a fresh gesture starts', async () => {
+    const { camera, callbacks, handle, pointer } = await setup()
+    handle.focusNode('a')
+    pointer('pointerdown', 100)
+
+    handle.setInputEnabled(false)
+    handle.setInputEnabled(false)
+    expect(camera.pause).toBe(true)
+    expect(camera.input.clear).toHaveBeenCalledOnce()
+    expect(camera.plugins.remove).toHaveBeenCalledExactlyOnceWith('animate')
+
+    handle.focusNode('b')
+    expect(camera.animate).toHaveBeenCalledOnce()
+    pointer('pointerdown', 200)
+    pointer('pointerup', 200)
+    expect(callbacks.selectNode).not.toHaveBeenCalled()
+
+    handle.setInputEnabled(true)
+    handle.setInputEnabled(true)
+    expect(camera.pause).toBe(false)
+    expect(camera.drag).toHaveBeenCalledTimes(2)
+    expect(camera.pinch).toHaveBeenCalledTimes(2)
+    expect(camera.wheel).toHaveBeenCalledTimes(2)
+    pointer('pointerup', 100)
+    expect(callbacks.selectNode).not.toHaveBeenCalled()
+
+    pointer('pointerdown', 200)
+    pointer('pointerup', 200)
+    expect(callbacks.selectNode).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ id: 'b' }),
+    )
+    handle.focusNode('b')
+    expect(camera.animate).toHaveBeenCalledTimes(2)
+  })
+})
 
 describe('map discovery results', () => {
   it('dims excluded graphics, including incident edges, without changing the camera', async () => {

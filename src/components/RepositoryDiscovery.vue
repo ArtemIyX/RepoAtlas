@@ -14,7 +14,7 @@ const props = defineProps<{
   results: ReturnType<typeof filterRepositories>
   selectedId?: string
 }>()
-const emit = defineEmits<{ select: [id: string, focusDetails: boolean] }>()
+const emit = defineEmits<{ select: [id: string, opener: HTMLButtonElement] }>()
 const query = defineModel<string>('query', { required: true })
 const filters = defineModel<DiscoveryFilters>('filters', { required: true })
 const searchInput = ref<HTMLInputElement | null>(null)
@@ -183,7 +183,8 @@ defineExpose({ focusResult })
               type="button"
               :data-repository-id="repository.id"
               :aria-pressed="selectedId === repository.id"
-              @click="emit('select', repository.id, $event.detail === 0)"
+              aria-haspopup="dialog"
+              @click="emit('select', repository.id, $event.currentTarget as HTMLButtonElement)"
             >
               {{ repository.owner }}/{{ repository.name }}
             </button>
