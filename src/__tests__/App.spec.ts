@@ -777,6 +777,11 @@ describe('RepoAtlas', () => {
       return match
     }
 
+    expect(button('Share').attributes('aria-expanded')).toBe('false')
+    expect(button('Copy atlas link').isVisible()).toBe(false)
+    await button('Share').trigger('click')
+    expect(button('Share').attributes('aria-expanded')).toBe('true')
+    expect(button('Copy atlas link').isVisible()).toBe(true)
     await button('Copy atlas link').trigger('click')
     expect(writeText).toHaveBeenLastCalledWith(window.location.origin + '/RepoAtlas/#repo/vue')
     expect(wrapper.get('.repository-dialog__copy-status').text()).toBe('Atlas link copied.')
@@ -803,6 +808,8 @@ describe('RepoAtlas', () => {
     expect(wrapper.get('dialog[open] h2').text()).toBe('vitejs/vite')
     expect(wrapper.find('input[aria-label="URL to copy"]').exists()).toBe(false)
     expect(wrapper.get('.repository-dialog__copy-status').text()).toBe('')
+    expect(button('Share').attributes('aria-expanded')).toBe('false')
+    expect(button('Copy atlas link').isVisible()).toBe(false)
     wrapper.unmount()
   })
 
