@@ -1,6 +1,6 @@
 # RepoAtlas
 
-RepoAtlas is a visual catalog of GitHub repositories. The current prototype draws a fixed sample map to verify how PixiJS and pixi-viewport work together inside Vue.
+RepoAtlas is a visual catalog of GitHub repositories. Curated local JSON supplies the repository map, selection, and basic details.
 
 ## Recommended IDE Setup
 
@@ -35,49 +35,57 @@ npm ci
 npm run dev
 ```
 
-### Check the map prototype
+### Use the map
 
-The sample map uses `pixi.js@8.23.0` and `pixi-viewport@7.0.3`.
+Click or tap a node, or use the Repository selector with the keyboard. The details panel shows the repository’s name and purpose and provides an **Open on GitHub** link. The HTML selector and details work when WebGL is unavailable. Drag the map to pan, scroll to zoom, and pinch on a touch device.
 
-1. Open the local app in a browser with WebGL enabled. The canvas should show 50 sample nodes and their connecting lines.
-2. Drag the map to pan, scroll over it to zoom, and use two fingers to pinch on a touch device or in browser touch emulation.
-3. Resize the window and check that the map fills its panel. On a high-DPI screen, the canvas backing resolution scales with device pixel ratio up to 2.
-4. Click or tap a node. Its label should track the node as you pan, zoom, and resize. Dragging, pinching, and clicking empty space should keep the same selection.
-5. Right-click a node to see the sample action message. Right-click empty space to see the browser menu.
-6. Disable WebGL and reload. The app should show a readable map error.
+### Author the catalog
 
-From the same checkout, run `npm run build` and `npm run test:unit -- --run`.
-
-The map passed smoke checks in Chromium 159 and Microsoft Edge 158 on Windows using SwiftShader. Both browsers checked mouse selection, right-click behavior, label alignment across pan, zoom and resize at DPR 2, and cleanup after remount. Chromium also checked DPR 1, emulated tap and pinch, touch cancellation, and recovery after a second contact outside the map. The original WebGL failure and DPR cap checks still pass.
-
-### Authoring catalog examples
-
-The files in `data/` demonstrate version 1 of the authoring format. They are illustrative examples. The map prototype still uses its fixed sample graph.
+The version 1 JSON files in `data/` contain the curated public catalog. Add a repository with a stable ID, category, purpose, and canonical GitHub URL. Add a relation when you can identify its purpose and endpoints.
 
 - `atlas.config.json` sets the version, title, theme, and layout parameters.
 - `categories.json` defines category IDs, names, colors, and display order.
 - `repositories.json` describes repositories and their category memberships. Each repository has a stable catalog ID, and its origin and starred status are separate fields.
 - `relationships.json` connects repositories by catalog ID and names the kind of relationship.
 
-Run catalog validation after editing the JSON files.
+After editing the catalog, validate and regenerate it.
 
 ```sh
 npm run validate:data
+npm run generate:atlas
 ```
 
-The command checks file structure, repository URLs, duplicates, and cross-file references. It prints counts and exits with status `0` for valid data. Errors identify the file, record when available, and field, and return a nonzero exit status. Validation reads the source files and normalizes tags and aliases in memory. To check a different catalog, run `npm run validate:data -- <data-directory>`. Run validation separately from the production build.
+Validation reports the file, record when available, and field. The generator validates the local inputs again and writes `src/generated/atlas.json`. Development, unit tests, type checking, and production build generate the bundle before loading it. During a running dev session, rerun generation after editing the catalog.
 
-### Type-Check, Compile and Minify for Production
+The tracked `layout/baseline.json` records accepted positions. Edits to names, descriptions, and purpose text reuse those coordinates. If you add or remove a repository, change primary categories or relationships, or adjust layout settings, refresh deliberately.
 
 ```sh
+npm run layout:refresh
+git diff -- layout/baseline.json
+```
+
+Review the displacement report and commit the updated baseline with the source data. If validation or layout fails, generation preserves the last good bundle.
+
+### Build and verify
+
+```sh
+npm run type-check
+npm run test:unit -- --run
 npm run build
 ```
 
-### Run Unit Tests with [Vitest](https://vitest.dev/)
+For a GitHub Pages project served at `/RepoAtlas/`, pass that base path to Vite. Replace it with the path for your project when needed.
 
 ```sh
-npm run test:unit
+npm run build -- --base /RepoAtlas/
+npm run preview -- --base /RepoAtlas/
 ```
+
+The build produces `dist/` with the map and its local catalog. GitHub API calls are outside the build and runtime. **Open on GitHub** is a regular navigation link.
+
+### Layout test fixtures
+
+Run `node scripts/catalog-fixtures.ts small 42` to print a seeded synthetic fixture. The `benchmark` and `stress` profiles contain 1,000 and 5,000 nodes, respectively. On Windows x64 with Node 24.18.0, a Ryzen 9 9950X3D, and seed 42, layout generation took about 0.41 seconds for 1,000 nodes and 3.07 seconds for 5,000 nodes. These observations measure generation on that machine.
 
 ### Lint with [ESLint](https://eslint.org/)
 

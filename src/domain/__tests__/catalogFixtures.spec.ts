@@ -16,10 +16,11 @@ describe('catalog fixtures', () => {
       'relationships.json': relationships,
     })
 
-    expect(result.ok).toBe(true)
-    expect(repositories.length).toBeGreaterThanOrEqual(20)
-    expect(repositories.length).toBeLessThanOrEqual(50)
-    expect(repositories.every(({ purpose }) => purpose.trim().length > 0)).toBe(true)
+    if (!result.ok) throw new Error(JSON.stringify(result.diagnostics))
+
+    expect(result.catalog.repositories.length).toBeGreaterThanOrEqual(20)
+    expect(result.catalog.repositories.length).toBeLessThanOrEqual(50)
+    expect(result.catalog.repositories.every(({ purpose }) => Boolean(purpose?.trim()))).toBe(true)
   })
 
   it.each([

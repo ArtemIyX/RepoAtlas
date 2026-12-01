@@ -4,15 +4,35 @@ import config from '../../../data/atlas.config.json'
 import categories from '../../../data/categories.json'
 import relationships from '../../../data/relationships.json'
 import repositories from '../../../data/repositories.json'
+import { createCatalogFixture } from '../../../scripts/catalog-fixtures.ts'
 import { createCatalog } from '../catalog'
 import type { Relationship } from '../types'
 import { validateCatalog } from '../validateCatalog'
 import type { CatalogInput } from '../validateCatalog'
 
-const [vue, vite] = repositories
-const [frameworks] = categories
+const fixture = createCatalogFixture({ profile: 'small' })
+const [example] = fixture['repositories.json']
+const [firstCategory, secondCategory] = fixture['categories.json']
+if (!example || !firstCategory || !secondCategory)
+  throw new Error('Expected catalog fixture records')
 
-if (!vue || !vite || !frameworks) throw new Error('Expected catalog examples')
+const frameworks = { ...firstCategory, id: 'frameworks' }
+const tooling = { ...secondCategory, id: 'tooling' }
+const vue = {
+  ...example,
+  id: 'vue',
+  name: 'vue',
+  url: 'https://github.com/repoatlas-fixture/vue',
+  primaryCategoryId: frameworks.id,
+}
+const vite = {
+  ...example,
+  id: 'vite',
+  name: 'vite',
+  url: 'https://github.com/repoatlas-fixture/vite',
+  primaryCategoryId: tooling.id,
+  starred: false,
+}
 
 const authored = {
   'atlas.config.json': config,
@@ -39,8 +59,8 @@ const mixedRelationships: Relationship[] = [
 
 function mixedInput() {
   return validated({
-    ...authored,
-    'categories.json': [...categories, { ...frameworks, id: 'empty' }],
+    'atlas.config.json': fixture['atlas.config.json'],
+    'categories.json': [frameworks, tooling, { ...frameworks, id: 'empty' }],
     'repositories.json': [
       { ...vite, secondaryCategoryIds: ['frameworks'] },
       { ...vue, origin: 'owned', starred: true },
@@ -48,31 +68,37 @@ function mixedInput() {
         ...vue,
         id: 'isolated',
         name: 'isolated',
-        url: 'https://github.com/vuejs/isolated',
+        url: 'https://github.com/repoatlas-fixture/isolated',
         origin: 'fork',
         starred: true,
       },
-      { ...vue, id: 'other', name: 'other', url: 'https://github.com/vuejs/other' },
+      { ...vue, id: 'other', name: 'other', url: 'https://github.com/repoatlas-fixture/other' },
     ],
     'relationships.json': mixedRelationships,
   })
 }
 
 describe('createCatalog', () => {
-  it('looks up repositories, categories, and symmetric relationships in the committed catalog', () => {
-    const catalog = createCatalog(validated())
+  it('looks up repositories, categories, and relationships in the committed catalog', () => {
+    const input = validated()
+    const catalog = createCatalog(input)
 
-    expect(catalog.getRepository('vue')?.name).toBe('core')
-    expect(catalog.getRepository('vite')?.name).toBe('vite')
-    expect(catalog.getCategory('frameworks')?.name).toBe('Frontend frameworks')
-    expect(catalog.getCategory('tooling')?.name).toBe('Development tooling')
-    expect(catalog.getRelationships('vue')).toContainEqual({
-      relationship: relationships[0],
-      otherRepositoryId: 'vite',
-      direction: 'symmetric',
-    })
-    expect(catalog.getNeighbors('vue')).toContain('vite')
-    expect(catalog.getNeighbors('vite')).toContain('vue')
+    for (const repository of input.repositories) {
+      expect(catalog.getRepository(repository.id)).toEqual(repository)
+      expect(catalog.getPrimaryCategoryMembers(repository.primaryCategoryId)).toContainEqual(
+        repository,
+      )
+    }
+    for (const category of input.categories) {
+      expect(catalog.getCategory(category.id)).toEqual(category)
+    }
+    for (const relationship of input.relationships) {
+      expect(catalog.getRelationships(relationship.source)).toContainEqual(
+        expect.objectContaining({ relationship, otherRepositoryId: relationship.target }),
+      )
+      expect(catalog.getNeighbors(relationship.source)).toContain(relationship.target)
+      expect(catalog.getNeighbors(relationship.target)).toContain(relationship.source)
+    }
   })
 
   it('returns primary and all category members in repository order', () => {

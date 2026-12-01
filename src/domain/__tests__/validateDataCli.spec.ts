@@ -1,7 +1,7 @@
 // @vitest-environment node
 
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, mkdtempSync, readFileSync, rmdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -10,22 +10,25 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import categories from '../../../data/categories.json'
 import relationships from '../../../data/relationships.json'
 import repositories from '../../../data/repositories.json'
+import { createCatalogFixture } from '../../../scripts/catalog-fixtures.ts'
 import { catalogFiles } from '../validateCatalog'
 
 const dataDirectory = fileURLToPath(new URL('../../../data/', import.meta.url))
 const script = fileURLToPath(new URL('../../../scripts/validate-catalog.ts', import.meta.url))
-const [relationship] = relationships
-const [firstRepository, secondRepository] = repositories
+const fixture = createCatalogFixture({ profile: 'small' })
+const [relationship] = fixture['relationships.json']
+const [firstRepository, secondRepository, ...otherRepositories] = fixture['repositories.json']
 
 if (!relationship || !firstRepository || !secondRepository) {
-  throw new Error('Expected catalog examples')
+  throw new Error('Expected catalog fixture records')
 }
 
 let directory: string
 
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), 'repoatlas-validate-'))
-  for (const file of catalogFiles) copyFileSync(join(dataDirectory, file), join(directory, file))
+  for (const file of catalogFiles)
+    writeFileSync(join(directory, file), JSON.stringify(fixture[file]))
 })
 
 afterEach(() => {
@@ -60,7 +63,7 @@ describe('validate:data CLI', () => {
       JSON.stringify([
         { ...firstRepository, url: `${firstRepository.url}/`, tags: [' C++ ', 'c++'] },
         secondRepository,
-        ...repositories.slice(2),
+        ...otherRepositories,
       ]),
     )
     const before = snapshot(directory)
@@ -98,7 +101,9 @@ describe('validate:data CLI', () => {
     )
     writeFileSync(
       join(directory, 'relationships.json'),
-      JSON.stringify([{ ...relationship, target: 'missing-repository' }]),
+      JSON.stringify([
+        { ...relationship, source: firstRepository.id, target: 'missing-repository' },
+      ]),
     )
     const before = snapshot(directory)
     const result = runCli(directory)

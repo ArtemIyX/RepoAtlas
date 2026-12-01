@@ -7,7 +7,7 @@
     "predev": "npm run generate:atlas",
     "dev": "vite",
     "prebuild": "npm run generate:atlas",
-    "build": "run-p type-check:raw \"build-only:raw {@}\" --",
+    "build": "run-p type-check:raw \"build-only:raw -- {@}\" --",
     "preview": "vite preview",
     "pretest:unit": "npm run generate:atlas",
     "test:unit": "vitest",

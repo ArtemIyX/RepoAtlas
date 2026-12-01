@@ -1,17 +1,39 @@
 import { describe, expect, it } from 'vitest'
 
-import config from '../../../data/atlas.config.json'
-import categories from '../../../data/categories.json'
-import relationships from '../../../data/relationships.json'
-import repositories from '../../../data/repositories.json'
+import { createCatalogFixture } from '../../../scripts/catalog-fixtures.ts'
 import { validateCatalog } from '../validateCatalog'
 import type { Relationship } from '../types'
 
-const [vue, vite] = repositories
-const [relation] = relationships
-const [frameworks] = categories
+const fixture = createCatalogFixture({ profile: 'small' })
+const config = fixture['atlas.config.json']
+const [frameworks, tooling] = fixture['categories.json']
+const [first, second] = fixture['repositories.json']
+if (!frameworks || !tooling || !first || !second)
+  throw new Error('Expected catalog fixture records')
 
-if (!vue || !vite || !relation || !frameworks) throw new Error('Expected catalog examples')
+const categories = [frameworks, tooling]
+const vue = {
+  ...first,
+  id: 'vue',
+  owner: 'vuejs',
+  name: 'core',
+  url: 'https://github.com/vuejs/core',
+  primaryCategoryId: frameworks.id,
+}
+const vite = {
+  ...second,
+  id: 'vite',
+  owner: 'vitejs',
+  name: 'vite',
+  url: 'https://github.com/vitejs/vite',
+  primaryCategoryId: tooling.id,
+}
+const relation: Relationship = {
+  id: 'vue-and-vite',
+  source: vue.id,
+  target: vite.id,
+  type: 'related-to',
+}
 
 const authored = {
   'atlas.config.json': config,
