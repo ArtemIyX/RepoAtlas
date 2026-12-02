@@ -6,6 +6,7 @@ import generatedAtlas from '../generated/atlas.json'
 import { createAtlasSceneModel } from '../atlas/createAtlasSceneModel'
 import { mountAtlasScene, type AtlasSceneSelection } from '../atlas/mountAtlasScene'
 import type { GeneratedAtlas } from '../domain/generatedAtlas'
+import { getRepositoryContent } from '../domain/repositoryContent'
 import type { Repository } from '../domain/types'
 
 function repo(id: string, owner: string, name: string, purpose: string): Repository {
@@ -89,6 +90,11 @@ vi.mock('../atlas/mountAtlasScene', () => ({
   mountAtlasScene: vi.fn<typeof mountAtlasScene>(),
 }))
 
+vi.mock('../domain/repositoryContent', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../domain/repositoryContent')>()
+  return { ...actual, getRepositoryContent: vi.fn<typeof getRepositoryContent>() }
+})
+
 const mountScene = vi.mocked(mountAtlasScene)
 const createModel = vi.mocked(createAtlasSceneModel)
 const setSelection = vi.fn<AtlasSceneSelection['setSelection']>()
@@ -165,6 +171,7 @@ async function showSearchResults(wrapper: VueWrapper) {
 describe('RepoAtlas', () => {
   beforeEach(() => {
     window.history.replaceState(null, '', window.location.pathname)
+    vi.mocked(getRepositoryContent).mockReset()
     mountScene.mockReset()
     mountScene.mockResolvedValue(sceneHandle)
     createModel.mockReset()
@@ -486,6 +493,33 @@ describe('RepoAtlas', () => {
     expect(setInputEnabled).toHaveBeenLastCalledWith(true)
     expect(wrapper.find('dialog').exists()).toBe(false)
     expect(document.activeElement).toBe(result.element)
+    wrapper.unmount()
+  })
+
+  it('finds upstream topics beyond the five displayed while continuing to match curated tags', async () => {
+    vi.mocked(getRepositoryContent).mockImplementation((id) =>
+      id === 'vite'
+        ? {
+            id,
+            slug: 'vitejs/vite',
+            owner: 'vitejs',
+            name: 'vite',
+            url: 'https://github.com/vitejs/vite',
+            description: null,
+            topics: ['vite', 'bundler', 'hmr', 'dev', 'frontend', 'EcoSystem'],
+            defaultBranch: 'main',
+            githubId: 1,
+          }
+        : undefined,
+    )
+    const wrapper = mount(App)
+    await flushPromises()
+    await showSearchResults(wrapper)
+    const search = wrapper.get('#atlas-search')
+    await search.setValue('ecosystem build')
+    expect(wrapper.findAll('[data-repository-id]')).toHaveLength(1)
+    await wrapper.get('[data-repository-id="vite"]').trigger('click')
+    expect(wrapper.get('dialog [aria-label="Topics"]').text()).not.toContain('EcoSystem')
     wrapper.unmount()
   })
 

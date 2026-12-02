@@ -12,6 +12,7 @@ import {
   discoveryTagKey,
   filterRepositories,
 } from './domain/discoveryFilters'
+import { getRepositoryContent } from './domain/repositoryContent'
 import { createRepositorySearch } from './domain/repositorySearch'
 import generatedAtlas from './generated/atlas.json'
 import { startRepositoryNavigation, type RepositoryLocation } from './router/repositoryNavigation'
@@ -45,7 +46,14 @@ let detailsOpener: HTMLElement | undefined
 
 const search = computed(() => {
   const catalog = model.value
-  return catalog && createRepositorySearch(catalog.repositories, catalog.categories)
+  return (
+    catalog &&
+    createRepositorySearch(
+      catalog.repositories,
+      catalog.categories,
+      (id) => getRepositoryContent(id)?.topics,
+    )
+  )
 })
 const rankedIds = computed(() => search.value?.search(query.value) ?? [])
 const results = computed(() => {
@@ -255,6 +263,10 @@ const selectedRepository = computed(() => {
   const id = selectedRepositoryId.value
   return id ? model.value?.catalog.getRepository(id) : undefined
 })
+
+const selectedProfile = computed(() =>
+  selectedRepository.value ? getRepositoryContent(selectedRepository.value.id) : undefined,
+)
 
 const mapSelectedId = computed(() => {
   const id = selectedRepositoryId.value ?? focusedRepositoryId.value
@@ -552,6 +564,7 @@ onBeforeUnmount(() => {
     <RepositoryDetailsDialog
       v-if="selectedRepository"
       :repository="selectedRepository"
+      :profile="selectedProfile"
       :outside-results="mapSelectedId === undefined"
       @close="closeRepository"
       @reveal="revealSelectedRepository"
