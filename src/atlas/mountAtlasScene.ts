@@ -3,9 +3,11 @@ import { Viewport } from 'pixi-viewport'
 import { getAtlasCategoryFraming, getAtlasFraming, isAtlasOverviewScale } from './atlasCamera'
 import { bindAtlasInput, dragThreshold } from './bindAtlasInput'
 import { createCosmicConnections } from './cosmicConnections'
+import { createCosmicMapRoutes, hitMapRouter } from './cosmicMapRoutes'
 import { createCosmicRegions } from './cosmicRegions'
 import { createCosmicStars } from './cosmicStars'
 import type { AtlasSceneData, AtlasSceneNode, AtlasSceneRegion } from './createAtlasSceneModel'
+import { createMapRouterControls } from './mapRouterControls'
 import { createMapLabelLayer, type MapLabelLayerCallbacks } from './sceneMapLabels'
 
 export interface NodeAnchor {
@@ -39,9 +41,13 @@ export interface AtlasSceneSelection {
   focusCategory(id: string): boolean
   cancelFocus(): void
   resetView(): void
+  clearRouterSelection?(): void
 }
 
-type MapHit = { id: string; node: AtlasSceneNode } | { id: string; region: AtlasSceneRegion }
+type MapHit =
+  | { id: string; node: AtlasSceneNode }
+  | { id: string; region: AtlasSceneRegion }
+  | { id: string; routerId: string }
 
 interface CameraFocus {
   kind: 'repository' | 'category'
@@ -68,12 +74,14 @@ export async function mountAtlasScene(
   let observer: ResizeObserver | undefined
   let resize: (() => void) | undefined
   let disposeInteractions: (() => void) | undefined
+  let routerControlsElement: HTMLElement | undefined
 
   function dispose() {
     signal.removeEventListener('abort', dispose)
     observer?.disconnect()
     if (resize) window.removeEventListener('resize', resize)
     disposeInteractions?.()
+    routerControlsElement?.remove()
     viewport?.plugins.removeAll()
     viewport?.destroy({ children: true, context: true })
     for (const texture of generatedTextures) texture.destroy(true)
@@ -143,6 +151,35 @@ export async function mountAtlasScene(
     matchingConnections.visible = false
 
     const connectionAccents = createCosmicConnections(camera, scene.edges, nodesById)
+    const routers = scene.navigation?.routers ?? []
+    const navigation =
+      scene.navigation && createCosmicMapRoutes(camera, scene.navigation, scene.regions)
+    const routerControls = routers.length
+      ? createMapRouterControls(routers, selectRouter)
+      : undefined
+    let selectedRouterId: string | undefined
+
+    function updateRouterSelection(id: string | undefined) {
+      if (id === selectedRouterId) return
+      selectedRouterId = id
+      navigation?.setSelectedRouter(id)
+      routerControls?.setSelectedRouter(id)
+    }
+
+    function selectRouter(id: string) {
+      if (signal.aborted || camera.pause) return
+      cancelFocus()
+      updateRouterSelection(id)
+    }
+
+    function clearRouterSelection() {
+      updateRouterSelection(undefined)
+    }
+
+    function positionRouterControls() {
+      routerControls?.position(app.canvas.getBoundingClientRect(), projectNode)
+    }
+
     const categoryLabels = regions.addLabels(camera)
     const stars = createCosmicStars(camera, scene.nodes, bakeTexture)
 
@@ -296,7 +333,8 @@ export async function mountAtlasScene(
         stars.setNearby(nearby)
         const world = worldAtPointer(pointer.x, pointer.y, bounds)
         regions.setPointer(world)
-        app.canvas.style.cursor = target || categoryAt(world) ? 'pointer' : ''
+        app.canvas.style.cursor =
+          target || routerAt(world, bounds) || categoryAt(world) ? 'pointer' : ''
         const anchor = target && anchorForNode(target, bounds)
         if (target && anchor) {
           if (
@@ -372,6 +410,7 @@ export async function mountAtlasScene(
         cancelFocus()
         return
       }
+      clearRouterSelection()
       focusedRegion = undefined
       explicitLabelRegionId = undefined
       const { fitScale, maxScale } = framing
@@ -387,6 +426,7 @@ export async function mountAtlasScene(
       if (signal.aborted || camera.pause) return false
       const region = regionsById.get(id)
       if (!region || !hasMatchingMembers(region)) return false
+      clearRouterSelection()
       callbacks.focusCategory?.(id)
       if (signal.aborted || camera.pause) return false
       focusedRegion = region
@@ -525,11 +565,20 @@ export async function mountAtlasScene(
       })
     }
 
+    function routerAt(point: { x: number; y: number } | undefined, bounds: DOMRect) {
+      if (!routers.length || bounds.width <= 0) return undefined
+      const pixelsPerUnit = (camera.scale.x * bounds.width) / app.screen.width
+      return hitMapRouter(routers, point, 18 / pixelsPerUnit)
+    }
+
     function hitMapTarget(clientX: number, clientY: number): MapHit | undefined {
       const bounds = app.canvas.getBoundingClientRect()
       const node = inspectPointer(clientX, clientY, bounds, false).target
       if (node) return { id: `repository:${node.id}`, node }
-      const region = categoryAt(worldAtPointer(clientX, clientY, bounds))
+      const world = worldAtPointer(clientX, clientY, bounds)
+      const router = routerAt(world, bounds)
+      if (router) return { id: `router:${router.id}`, routerId: router.id }
+      const region = categoryAt(world)
       return region ? { id: `category:${region.id}`, region } : undefined
     }
 
@@ -606,6 +655,7 @@ export async function mountAtlasScene(
       }
       if (pointer) pointerDirty = true
       positionOffscreenCue()
+      positionRouterControls()
     }
     function resetView() {
       if (signal.aborted || camera.pause) return
@@ -626,6 +676,11 @@ export async function mountAtlasScene(
       `Map of ${scene.nodes.length} repositories connected by lines`,
     )
     host.append(app.canvas)
+    if (routerControls) {
+      routerControlsElement = routerControls.element
+      host.append(routerControlsElement)
+      positionRouterControls()
+    }
     function setSelection(id: string | undefined) {
       if (signal.aborted) return
       if (
@@ -636,6 +691,7 @@ export async function mountAtlasScene(
       }
       const previousNode = selectedNode
       selectedNode = id === undefined ? undefined : nodesById.get(id)
+      if (selectedNode && selectedNode !== previousNode) clearRouterSelection()
       if (selectedNode) {
         focusedRegion = undefined
         explicitLabelRegionId = undefined
@@ -658,12 +714,20 @@ export async function mountAtlasScene(
       camera.drag({ mouseButtons: 'left', wheel: false }).pinch().wheel({ trackpadPinch: true })
       return bindAtlasInput(app.canvas, {
         hitNode: hitMapTarget,
-        activateEmptySpace: callbacks.activateEmptySpace,
+        activateEmptySpace() {
+          clearRouterSelection()
+          callbacks.activateEmptySpace?.()
+        },
         selectNode(target) {
+          if ('routerId' in target) {
+            selectRouter(target.routerId)
+            return
+          }
           if ('region' in target) {
             focusCategory(target.region.id)
             return
           }
+          clearRouterSelection()
           cancelFocus()
           callbacks.selectNode(target.node)
           setSelection(target.node.id)
@@ -676,6 +740,7 @@ export async function mountAtlasScene(
       const paused = !enabled
       if (signal.aborted || camera.pause === paused) return
       camera.pause = paused
+      routerControls?.setEnabled(enabled)
       positionOffscreenCue()
       if (enabled) {
         disposeInput = enableInput()
@@ -717,6 +782,10 @@ export async function mountAtlasScene(
     )
     camera.on('moved', positionOffscreenCue)
     camera.on('zoomed', positionOffscreenCue)
+    if (routerControls) {
+      camera.on('moved', positionRouterControls)
+      camera.on('zoomed', positionRouterControls)
+    }
     camera.on('drag-start', cancelFocus)
     camera.on('drag-start', interruptHover)
     camera.on('pinch-start', cancelFocus)
@@ -752,6 +821,7 @@ export async function mountAtlasScene(
       focusCategory,
       cancelFocus,
       resetView,
+      clearRouterSelection,
     }
   } catch (error) {
     dispose()

@@ -1,5 +1,6 @@
 import { createCatalog, type Catalog, type CatalogRepository } from '../domain/catalog'
 import { parseGeneratedAtlas } from '../domain/generatedAtlas'
+import { extendMapBounds, type MapNavigation } from '../domain/mapNavigation'
 import { isSymmetricRelationship } from '../domain/relationships'
 import type { Category, RepositoryOrigin } from '../domain/types'
 import type { Bounds } from '../layout/layoutSchema'
@@ -37,6 +38,7 @@ export interface AtlasSceneData {
   nodes: readonly AtlasSceneNode[]
   regions: readonly AtlasSceneRegion[]
   edges: readonly AtlasSceneEdge[]
+  navigation?: MapNavigation
 }
 
 interface AtlasSceneModel {
@@ -104,6 +106,12 @@ export function createAtlasSceneModel(raw: unknown): AtlasSceneModel {
     catalog,
     repositories: Object.freeze(repositories),
     categories: Object.freeze(categories),
-    scene: { bounds: atlas.layout.bounds, nodes, regions, edges },
+    scene: {
+      bounds: extendMapBounds(atlas.layout.bounds, atlas.navigation?.routers ?? []),
+      nodes,
+      regions,
+      edges,
+      navigation: atlas.navigation,
+    },
   }
 }

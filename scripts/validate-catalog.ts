@@ -1,4 +1,9 @@
-import { defaultCatalogDirectory, formatCatalogDiagnostic, readCatalog } from './catalog-files.ts'
+import {
+  defaultCatalogDirectory,
+  formatCatalogDiagnostic,
+  readCatalog,
+  readMapNavigation,
+} from './catalog-files.ts'
 
 function validateDirectory(directory: string): number {
   const result = readCatalog(directory)
@@ -9,6 +14,15 @@ function validateDirectory(directory: string): number {
   }
 
   const { categories, repositories, relationships } = result.catalog
+  try {
+    readMapNavigation(
+      directory,
+      new Set(repositories.map(({ primaryCategoryId }) => primaryCategoryId)),
+    )
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error))
+    return 1
+  }
   console.log(
     `Catalog valid (categories: ${categories.length}, repositories: ${repositories.length}, relationships: ${relationships.length}).`,
   )

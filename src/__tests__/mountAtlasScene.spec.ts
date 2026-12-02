@@ -88,7 +88,11 @@ function node(id: string, x: number, origin: AtlasSceneNode['origin']): AtlasSce
   return { id, label: id, x, y: 150, radius: 8, color: 0xffffff, origin, starred: true }
 }
 
-async function setup(reducedMotion = false, touchOnly = false) {
+async function setup(
+  reducedMotion = false,
+  touchOnly = false,
+  navigation?: AtlasSceneData['navigation'],
+) {
   const motionPreference = Object.assign(new EventTarget(), { matches: reducedMotion })
   const coarsePointer = Object.assign(new EventTarget(), { matches: touchOnly })
   vi.stubGlobal('matchMedia', (query: string) =>
@@ -113,6 +117,7 @@ async function setup(reducedMotion = false, touchOnly = false) {
   const scene: AtlasSceneData = {
     bounds: { minX: 25, maxX: 375, minY: 25, maxY: 275 },
     nodes: [a, b, c],
+    navigation,
     regions: [
       {
         id: 'b',
@@ -173,6 +178,124 @@ async function setup(reducedMotion = false, touchOnly = false) {
 
   return { camera, callbacks, handle, pointer, canvas, abort, motionPreference, tick }
 }
+
+describe('map routers', () => {
+  const navigation: NonNullable<AtlasSceneData['navigation']> = {
+    schemaVersion: 1,
+    routers: [
+      { id: 'web', label: 'Web', x: 266, y: 75, radius: 20 },
+      { id: 'tools', label: 'Tools', x: 315, y: 75, radius: 14 },
+    ],
+    routes: [
+      { from: { kind: 'router', id: 'web' }, to: { kind: 'region', id: 'b' } },
+      { from: { kind: 'router', id: 'web' }, to: { kind: 'router', id: 'tools' } },
+      { from: { kind: 'router', id: 'tools' }, to: { kind: 'region', id: 'b' } },
+    ],
+  }
+
+  it.each(['mouse', 'touch'])(
+    'activates only direct paths by %s without moving the camera',
+    async (type) => {
+      const { camera, callbacks, pointer, canvas } = await setup(
+        false,
+        type === 'touch',
+        navigation,
+      )
+      const controls = canvas.parentElement!.querySelectorAll<HTMLButtonElement>('[data-router-id]')
+      expect(controls[0]?.getAttribute('aria-pressed')).toBe('false')
+      const layer = camera.getChildByLabel('Map navigation')!
+      const active = layer.getChildByLabel('Active map routes') as Graphics
+      expect(active.context.instructions).toHaveLength(0)
+      vi.mocked(camera.setZoom).mockClear()
+      vi.mocked(camera.moveCenter).mockClear()
+
+      pointer('pointerdown', 266, type, 1, 75)
+      pointer('pointerup', 266, type, 1, 75)
+
+      expect(controls[0]?.getAttribute('aria-pressed')).toBe('true')
+      expect(active.context.instructions).toHaveLength(6)
+      expect(callbacks.selectNode).not.toHaveBeenCalled()
+      expect(callbacks.focusCategory).not.toHaveBeenCalled()
+      expect(camera.setZoom).not.toHaveBeenCalled()
+      expect(camera.moveCenter).not.toHaveBeenCalled()
+      expect(camera.animate).not.toHaveBeenCalled()
+
+      camera.emit('moved', { type: 'drag', viewport: camera })
+      camera.emit('zoomed', { type: 'wheel', viewport: camera })
+      expect(controls[0]?.getAttribute('aria-pressed')).toBe('true')
+
+      pointer('pointerdown', 380, type)
+      pointer('pointerup', 380, type)
+      expect(callbacks.activateEmptySpace).toHaveBeenCalledOnce()
+      expect(controls[0]?.getAttribute('aria-pressed')).toBe('false')
+      expect(active.context.instructions).toHaveLength(0)
+
+      pointer('pointerdown', 266, type, 1, 75)
+      pointer('pointerup', 266, type, 1, 75)
+      pointer('pointerdown', 126, type)
+      pointer('pointerup', 126, type)
+      expect(callbacks.focusCategory).toHaveBeenCalledWith('b')
+      expect(controls[0]?.getAttribute('aria-pressed')).toBe('false')
+      expect(active.context.instructions).toHaveLength(0)
+    },
+  )
+
+  it.each(['pointer', 'keyboard'])(
+    'stops an in-flight camera focus without moving when activated by %s',
+    async (input) => {
+      const { camera, canvas, handle, pointer } = await setup(false, false, navigation)
+      const webButton =
+        canvas.parentElement!.querySelector<HTMLButtonElement>('[data-router-id="web"]')!
+      expect(handle.focusCategory('b')).toBe(true)
+      expect(camera.animate).toHaveBeenCalledTimes(1)
+      const center = { ...camera.center }
+      const scale = camera.scale.x
+      vi.mocked(camera.setZoom).mockClear()
+      vi.mocked(camera.moveCenter).mockClear()
+
+      if (input === 'keyboard') {
+        webButton.focus()
+        webButton.click()
+      } else {
+        pointer('pointerdown', 266, 'mouse', 1, 75)
+        pointer('pointerup', 266, 'mouse', 1, 75)
+      }
+
+      expect(camera.plugins.remove).toHaveBeenCalledWith('animate')
+      expect(camera.animate).toHaveBeenCalledTimes(1)
+      expect(camera.setZoom).not.toHaveBeenCalled()
+      expect(camera.moveCenter).not.toHaveBeenCalled()
+      expect(camera.center).toEqual(center)
+      expect(camera.scale.x).toBe(scale)
+      expect(webButton.getAttribute('aria-pressed')).toBe('true')
+    },
+  )
+
+  it('provides positioned native controls and clears route selection on a repository click', async () => {
+    const { canvas, handle, pointer, callbacks, abort } = await setup(true, false, navigation)
+    const host = canvas.parentElement!
+    const webButton = host.querySelector<HTMLButtonElement>('[data-router-id="web"]')!
+    expect(webButton.textContent).toBe('Web')
+    expect(webButton.style.left).toBe('266px')
+    expect(webButton.style.top).toBe('75px')
+
+    webButton.focus()
+    webButton.click()
+    expect(document.activeElement).toBe(webButton)
+    expect(webButton.getAttribute('aria-pressed')).toBe('true')
+
+    handle.clearRouterSelection?.()
+    expect(webButton.getAttribute('aria-pressed')).toBe('false')
+    webButton.click()
+    pointer('pointerdown', 100)
+    pointer('pointerup', 100)
+    expect(callbacks.selectNode).toHaveBeenCalledWith(expect.objectContaining({ id: 'a' }))
+    expect(webButton.getAttribute('aria-pressed')).toBe('false')
+
+    abort.abort()
+    expect(host.querySelector('[data-router-id]')).toBeNull()
+  })
+})
 
 describe('repository map labels', () => {
   it('reveals nearby names after dwell and lets the exact preview replace the matching name', async () => {
