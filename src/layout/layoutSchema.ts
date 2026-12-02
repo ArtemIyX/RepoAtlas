@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import type { NormalizedCatalog } from '../domain/validateCatalog.ts'
 import { findOverlappingCircles, LAYOUT_TOLERANCE } from './geometry.ts'
+import { regionStarClearance } from './regionStarGeometry.ts'
 
 export const boundsSchema = z
   .strictObject({
@@ -59,11 +60,14 @@ export function assertAtlasLayout(catalog: NormalizedCatalog, layout: AtlasLayou
   }
 
   const repositories = new Map(catalog.repositories.map((repo) => [repo.id, repo]))
-  const expectedClusters = new Set(catalog.repositories.map((repo) => repo.primaryCategoryId))
+  const repositoryCounts = new Map<string, number>()
+  for (const { primaryCategoryId } of catalog.repositories) {
+    repositoryCounts.set(primaryCategoryId, (repositoryCounts.get(primaryCategoryId) ?? 0) + 1)
+  }
   const clusters = new Map<string, LayoutCluster>()
   for (const cluster of layout.clusters) {
     const { categoryId, center, radius, bounds } = cluster
-    if (!expectedClusters.has(categoryId)) {
+    if (!repositoryCounts.has(categoryId)) {
       throw new Error(`Unexpected layout cluster "${categoryId}"`)
     }
     if (clusters.has(categoryId)) throw new Error(`Duplicate layout cluster "${categoryId}"`)
@@ -76,7 +80,7 @@ export function assertAtlasLayout(catalog: NormalizedCatalog, layout: AtlasLayou
     clusters.set(categoryId, cluster)
   }
 
-  for (const categoryId of expectedClusters) {
+  for (const categoryId of repositoryCounts.keys()) {
     if (!clusters.has(categoryId)) throw new Error(`Missing layout cluster "${categoryId}"`)
   }
 
@@ -87,12 +91,19 @@ export function assertAtlasLayout(catalog: NormalizedCatalog, layout: AtlasLayou
     if (positioned.has(node.id)) throw new Error(`Duplicate layout node "${node.id}"`)
     const cluster = clusters.get(repository.primaryCategoryId)
     if (!cluster) throw new Error(`Missing layout cluster "${repository.primaryCategoryId}"`)
-    if (
-      Math.hypot(node.x - cluster.center.x, node.y - cluster.center.y) + node.radius >
-      cluster.radius + LAYOUT_TOLERANCE
-    ) {
+    const distance = Math.hypot(node.x - cluster.center.x, node.y - cluster.center.y)
+    if (distance + node.radius > cluster.radius + LAYOUT_TOLERANCE) {
       throw new Error(
         `Layout node "${node.id}" exceeds its primary cluster "${cluster.categoryId}"`,
+      )
+    }
+    if (
+      catalog.config.layout.algorithmVersion >= 2 &&
+      distance - node.radius + LAYOUT_TOLERANCE <
+        regionStarClearance(repositoryCounts.get(cluster.categoryId)!)
+    ) {
+      throw new Error(
+        `Layout node "${node.id}" overlaps the reserved center of "${cluster.categoryId}"`,
       )
     }
     if (!containsBounds(layout.bounds, circleBounds(node.x, node.y, node.radius))) {

@@ -15,6 +15,8 @@ precision mediump float;
 uniform vec2 u_size;
 uniform vec2 u_pointer;
 uniform float u_time;
+uniform vec4 u_lens;
+uniform float u_ripple;
 
 float hash(vec2 p) {
   vec3 q = fract(vec3(p.xyx) * 0.1031);
@@ -49,8 +51,31 @@ float starLayer(vec2 p, float seed, float density, float reach, float pixel) {
   return step(1.0 - density, pick) * (core + halo) * flicker;
 }
 
+vec2 warpRouterSky(vec2 p) {
+  // The lens is projected into the backdrop only. The map uses a separate canvas.
+  if (u_lens.z <= 0.0) return p;
+  float aspect = u_size.x / u_size.y;
+  vec2 center = vec2((u_lens.x - 0.5) * aspect, 0.5 - u_lens.y);
+  vec2 offset = p - center;
+  float r = length(offset) / u_lens.z;
+  if (r >= 1.0) return p;
+
+  float bend = smoothstep(0.26, 0.76, r) * (1.0 - smoothstep(0.78, 1.0, r));
+  float wave = 0.0;
+  if (u_ripple > 0.0 && u_ripple < 1.0) {
+    float crest = mix(0.92, 0.10, u_ripple);
+    float phase = (r - crest) / 0.083;
+    wave = phase * exp(-phase * phase) * sin(3.14159 * u_ripple);
+  }
+
+  float twist = bend * (0.25 + 0.20 * u_lens.w);
+  vec2 rotated = mat2(cos(twist), sin(twist), -sin(twist), cos(twist)) * offset;
+  float pull = bend * (0.25 + 0.21 * u_lens.w) + wave * 0.22 * (1.0 - r);
+  return center + rotated * (1.0 - pull);
+}
+
 void main() {
-  vec2 p = (gl_FragCoord.xy - 0.5 * u_size) / u_size.y;
+  vec2 p = warpRouterSky((gl_FragCoord.xy - 0.5 * u_size) / u_size.y);
   vec2 nebula = p + u_pointer * 0.026;
   vec2 band = mat2(0.83, -0.56, 0.56, 0.83) * nebula;
   float slow = u_time * 0.008;
@@ -79,6 +104,16 @@ void main() {
   gl_FragColor = vec4(color, 1.0);
 }
 `
+
+export interface SkyLens {
+  /** Center as fractions of the backdrop width and height, measured from the top left. */
+  x: number
+  y: number
+  /** Radius as a fraction of backdrop height. */
+  radius: number
+  hover: number
+  ripple: number
+}
 
 const maxSkyPixels = 1280 * 720
 
@@ -145,6 +180,8 @@ export function createNebulaRenderer(canvas: HTMLCanvasElement) {
   const size = gl.getUniformLocation(program, 'u_size')
   const pointer = gl.getUniformLocation(program, 'u_pointer')
   const time = gl.getUniformLocation(program, 'u_time')
+  const lens = gl.getUniformLocation(program, 'u_lens')
+  const ripple = gl.getUniformLocation(program, 'u_ripple')
 
   return {
     resize(cssWidth: number, cssHeight: number) {
@@ -154,10 +191,12 @@ export function createNebulaRenderer(canvas: HTMLCanvasElement) {
       gl.viewport(0, 0, width, height)
       gl.uniform2f(size, width, height)
     },
-    draw(seconds: number, x: number, y: number) {
+    draw(seconds: number, x: number, y: number, router?: SkyLens) {
       if (gl.isContextLost()) return false
       gl.uniform1f(time, seconds)
       gl.uniform2f(pointer, x, y)
+      gl.uniform4f(lens, router?.x ?? 0, router?.y ?? 0, router?.radius ?? 0, router?.hover ?? 0)
+      gl.uniform1f(ripple, router?.ripple ?? 1)
       gl.drawArrays(gl.TRIANGLES, 0, 3)
       return true
     },

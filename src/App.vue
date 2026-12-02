@@ -31,6 +31,7 @@ const filters = shallowRef(defaultDiscoveryFilters)
 const linkError = ref('')
 const searchOpen = ref(false)
 const staticSky = ref(false)
+const sky = ref<InstanceType<typeof NebulaSky> | null>(null)
 const android = ref(false)
 const canSwitchSky = computed(() => status.value === 'ready' && !android.value)
 const skyPreferenceKey = 'repoatlas.staticSky'
@@ -432,6 +433,9 @@ onMounted(async () => {
           if (results.value?.matchingIds.has(node.id)) openRepository(node.id)
         },
         activateEmptySpace: closeRepository,
+        positionRouterLens(lens) {
+          sky.value?.setRouterLens(lens)
+        },
         positionPinnedRepository(target) {
           pinnedTarget.value = target
         },
@@ -481,7 +485,7 @@ onBeforeUnmount(() => {
     :class="{ 'atlas--fallback': status === 'renderer-error' }"
     @click="onFallbackClick"
   >
-    <NebulaSky :enabled="canSwitchSky && !staticSky" />
+    <NebulaSky ref="sky" :enabled="canSwitchSky && !staticSky" />
     <header class="atlas-header">
       <h1>{{ model?.title ?? 'RepoAtlas' }}</h1>
       <p v-if="model">{{ model.scene.nodes.length }} repositories</p>

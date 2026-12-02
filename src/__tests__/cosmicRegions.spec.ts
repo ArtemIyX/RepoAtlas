@@ -36,7 +36,7 @@ function child<T extends Container>(parent: Container, label: string) {
 }
 
 describe('cosmic category regions', () => {
-  it('shares one gradient behind connections and keeps true member counts in separate labels', () => {
+  it('shares one gradient behind connections and shows category names without counts', () => {
     const { parent, input, handle, bake } = setup()
     expect(bake).toHaveBeenCalledOnce()
     expect(parent.children.map(({ label }) => label)).toEqual([
@@ -47,15 +47,15 @@ describe('cosmic category regions', () => {
     ])
     const tools = child<Text>(parent, 'Category label: tools')
     const apps = child<Text>(parent, 'Category label: apps')
-    expect(tools.text).toBe('TOOLS\n2 repositories')
+    expect(tools.text).toBe('TOOLS')
     expect(tools.anchor.y).toBe(1)
     expect(tools.y).toBeLessThan(input[0]!.bounds.minY)
-    expect(apps.text).toBe('APPS\n1 repository')
+    expect(apps.text).toBe('APPS')
 
     handle.setMatchingIds(new Set(['test', 'outside']))
     handle.draw(16, false)
-    expect(tools.text).toBe('TOOLS\n1 of 2 repositories')
-    expect(apps.text).toBe('APPS\n0 of 1 repositories')
+    expect(tools.text).toBe('TOOLS')
+    expect(apps.text).toBe('APPS')
     expect(apps.alpha).toBeLessThan(tools.alpha)
     parent.destroy({ children: true, context: true })
   })

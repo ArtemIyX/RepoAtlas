@@ -1,5 +1,6 @@
-import { Container, Graphics, Sprite, type Texture } from 'pixi.js'
+import { Container, Graphics, Sprite } from 'pixi.js'
 import type { AtlasSceneNode } from './createAtlasSceneModel'
+import { bakeRadialTexture, type BakeTexture } from './radialTexture'
 
 interface StarVisual {
   node: AtlasSceneNode
@@ -10,39 +11,11 @@ interface StarVisual {
   proximity: number
 }
 
-type BakeTexture = (graphics: Graphics) => Texture
-
 const excludedAlpha = 0.18
 const glowAlpha = 0.44
 const glowDiameter = 5.2
 const cyan = 0x69f9ff
 const magenta = 0xff70ba
-
-function bakeRadialTexture(
-  bake: BakeTexture,
-  brightness: (distance: number) => number,
-  opacity: (distance: number) => number,
-) {
-  const shape = new Graphics()
-  const steps = 32
-  let previousOpacity = 0
-  for (let step = steps; step > 0; step--) {
-    const distance = (step - 1) / steps
-    const alpha = opacity(distance)
-    const value = Math.round(255 * brightness(distance))
-    const color = value * 0x010101
-    shape.circle(0, 0, (step * 20) / steps).fill({
-      color,
-      alpha: previousOpacity < 1 ? (alpha - previousOpacity) / (1 - previousOpacity) : 1,
-    })
-    previousOpacity = alpha
-  }
-  try {
-    return bake(shape)
-  } finally {
-    shape.destroy({ context: true })
-  }
-}
 
 function coreTint(color: number) {
   const brighten = (channel: number) => Math.round(channel + 0.4 * (255 - channel))

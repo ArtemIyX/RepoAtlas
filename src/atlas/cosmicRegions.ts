@@ -43,13 +43,6 @@ function bakeGasTexture(bake: (graphics: Graphics) => Texture) {
   }
 }
 
-function labelFor(region: AtlasSceneRegion, matched: number) {
-  const total = region.memberIds.length
-  const count = matched === total ? String(total) : `${matched} of ${total}`
-  const noun = matched === 1 && total === 1 ? 'repository' : 'repositories'
-  return `${region.label}\n${count} ${noun}`
-}
-
 export function createCosmicRegions(
   parent: Container,
   regions: readonly AtlasSceneRegion[],
@@ -79,7 +72,7 @@ export function createCosmicRegions(
 
     const label = new Text({
       label: `Category label: ${region.id}`,
-      text: labelFor(region, region.memberIds.length),
+      text: region.label,
       style: {
         fill: 0xe8edf8,
         fontFamily: 'Space Mono, Consolas, monospace',
@@ -159,7 +152,6 @@ export function createCosmicRegions(
       }
       if (matched === visual.matched) continue
       visual.matched = matched
-      visual.label.text = labelFor(visual.region, matched)
       dirty = true
     }
     if (!selected?.matched) {

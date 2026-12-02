@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { createNebulaRenderer } from '../atlas/nebulaSky'
+import { createNebulaRenderer, type SkyLens } from '../atlas/nebulaSky'
 
 const props = defineProps<{ enabled: boolean }>()
 const canvas = ref<HTMLCanvasElement | null>(null)
@@ -22,6 +22,13 @@ let targetX = 0
 let targetY = 0
 let pointerX = 0
 let pointerY = 0
+let routerLens: SkyLens | undefined
+
+defineExpose({
+  setRouterLens(lens: SkyLens | undefined) {
+    routerLens = lens
+  },
+})
 
 function eligible() {
   return props.enabled && mouse?.matches && !motion?.matches
@@ -57,7 +64,7 @@ function paint(now: number) {
     const easing = 1 - Math.exp(-delta / 220)
     pointerX += (targetX - pointerX) * easing
     pointerY += (targetY - pointerY) * easing
-    if (!renderer.draw(elapsed / 1000, pointerX, pointerY)) {
+    if (!renderer.draw(elapsed / 1000, pointerX, pointerY, routerLens)) {
       stop()
       return
     }

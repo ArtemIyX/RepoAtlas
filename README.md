@@ -45,7 +45,7 @@ Excluded nodes and their connections dim in place. A related project or shared l
 
 An atlas link opens the repository directly, for example `/RepoAtlas/#repo/vue-router`. Back and Forward revisit repository details from the current browser history. Close or Escape returns to the overview. If clipboard access fails, the dialog displays a selectable URL.
 
-In the overview, click or tap an open area of a category to fit the region. A star in the region still opens its repository details. From the keyboard, open **Search → Results and filters → Filters** and use the category’s **Focus** action. Regions show matching and total primary members when filtered. Regions with no matching members are unavailable for focus.
+In the overview, click or tap an open area of a category to fit the region. A star in the region still opens its repository details. From the keyboard, open **Search → Results and filters → Filters** and use the category’s **Focus** action. Map labels show category names. Filter counts remain available in **Filters**, and regions with no matching primary members are unavailable for focus.
 
 Press **Alt+Shift+G** on desktop to switch between the animated nebula and the static star field. The same preference is available under **Search → Use static sky**. Android, touch-only devices, reduced-motion settings, and shader failures use the static sky automatically.
 

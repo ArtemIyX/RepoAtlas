@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { AtlasSceneRegion } from '../atlas/createAtlasSceneModel'
-import { clipMapRoute, hitMapRouter, resolveMapRoutes } from '../atlas/cosmicMapRoutes'
+import { hitMapRouter, resolveMapRoutes } from '../atlas/cosmicMapRoutes'
 import {
   assertMapNavigation,
   assertRouterPlacement,
@@ -31,24 +31,41 @@ const navigation: MapNavigation = {
   routes: [
     { from: { kind: 'router', id: 'web' }, to: { kind: 'region', id: 'frameworks' } },
     { from: { kind: 'router', id: 'web' }, to: { kind: 'router', id: 'toolbelt' } },
-    { from: { kind: 'region', id: 'frameworks' }, to: { kind: 'region', id: 'tooling' } },
     { from: { kind: 'router', id: 'toolbelt' }, to: { kind: 'region', id: 'tooling' } },
   ],
 }
 
 describe('map navigation routes', () => {
-  it('resolves all endpoint kinds and stops the paths at each circle rim', () => {
+  it('joins router rings and clips region destinations at their circumference', () => {
     const regions = [frameworkRegion, toolingRegion]
     expect(() =>
       assertMapNavigation(navigation, new Set(regions.map(({ id }) => id))),
     ).not.toThrow()
-    expect(resolveMapRoutes(navigation, regions)).toEqual([
-      { from: { x: 0, y: 10 }, to: { x: 0, y: 38 }, sourceRouter: 'web' },
-      { from: { x: 10, y: 0 }, to: { x: 42, y: 0 }, sourceRouter: 'web' },
-      { from: { x: 12, y: 50 }, to: { x: 38, y: 50 }, sourceRouter: undefined },
-      { from: { x: 50, y: 8 }, to: { x: 50, y: 38 }, sourceRouter: 'toolbelt' },
-    ])
-    expect(clipMapRoute(web, { x: 5, y: 0, radius: 5 })).toBeUndefined()
+    const [frameworks, toolsRouter, tooling] = resolveMapRoutes(navigation, regions)
+    expect(frameworks).toMatchObject({
+      from: { x: 0, y: 8 },
+      to: { x: 0, y: 38 },
+      sourceRouter: 'web',
+    })
+    expect(toolsRouter?.targetRouter).toBe('toolbelt')
+    expect(toolsRouter?.from.x).toBeCloseTo(8)
+    expect(toolsRouter?.to.x).toBeCloseTo(43.6)
+    expect(tooling?.to).toEqual({ x: 50, y: 38 })
+
+    const tight = resolveMapRoutes(navigation, [{ ...frameworkRegion, y: 8 }, toolingRegion])
+    expect(tight).toHaveLength(2)
+    expect(tight[0]?.targetRouter).toBe('toolbelt')
+  })
+
+  it('rejects routes originating in a region', () => {
+    expect(
+      mapNavigationSchema.safeParse({
+        ...navigation,
+        routes: [
+          { from: { kind: 'region', id: 'frameworks' }, to: { kind: 'region', id: 'tooling' } },
+        ],
+      }).success,
+    ).toBe(false)
   })
 
   it('rejects duplicate routers and duplicate, self and unknown links', () => {
@@ -88,6 +105,19 @@ describe('map navigation routes', () => {
   it('preserves published coordinates and only grows framing for routers outside the layout', () => {
     const atlas = parseGeneratedAtlas(publishedAtlas)
     expect(atlas.navigation).toEqual(authoredNavigation)
+    expect(atlas.navigation?.routers).toContainEqual(
+      expect.objectContaining({ id: 'web', x: 455, y: 198, radius: 58 }),
+    )
+    expect(() => assertRouterPlacement(atlas.navigation!, atlas.layout)).not.toThrow()
+    expect(() =>
+      assertRouterPlacement(
+        {
+          ...atlas.navigation!,
+          routers: [{ ...atlas.navigation!.routers[0]!, x: 441 }],
+        },
+        atlas.layout,
+      ),
+    ).toThrow('Overlapping map navigation circles')
     expect(extendMapBounds(atlas.layout.bounds, atlas.navigation!.routers)).toEqual(
       atlas.layout.bounds,
     )

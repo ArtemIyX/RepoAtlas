@@ -180,6 +180,16 @@ async function setup(
 }
 
 describe('map routers', () => {
+  it('omits repository lines that leave a region', async () => {
+    const { camera } = await setup()
+    const base = camera.getChildByLabel('Base connections') as Graphics
+    const stroke = base.context.instructions.find(({ action }) => action === 'stroke')
+    expect(stroke?.action === 'stroke' && stroke.data.path.instructions).toEqual([
+      { action: 'moveTo', data: [200, 150] },
+      { action: 'lineTo', data: [300, 150] },
+    ])
+  })
+
   const navigation: NonNullable<AtlasSceneData['navigation']> = {
     schemaVersion: 1,
     routers: [
@@ -194,7 +204,7 @@ describe('map routers', () => {
   }
 
   it.each(['mouse', 'touch'])(
-    'activates only direct paths by %s without moving the camera',
+    'focuses the router and activates only its direct paths by %s',
     async (type) => {
       const { camera, callbacks, pointer, canvas } = await setup(
         false,
@@ -213,12 +223,14 @@ describe('map routers', () => {
       pointer('pointerup', 266, type, 1, 75)
 
       expect(controls[0]?.getAttribute('aria-pressed')).toBe('true')
-      expect(active.context.instructions).toHaveLength(6)
+      expect(active.context.instructions).toHaveLength(2)
       expect(callbacks.selectNode).not.toHaveBeenCalled()
       expect(callbacks.focusCategory).not.toHaveBeenCalled()
       expect(camera.setZoom).not.toHaveBeenCalled()
       expect(camera.moveCenter).not.toHaveBeenCalled()
-      expect(camera.animate).not.toHaveBeenCalled()
+      expect(camera.animate).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ position: { x: 266, y: 75 } }),
+      )
 
       camera.emit('moved', { type: 'drag', viewport: camera })
       camera.emit('zoomed', { type: 'wheel', viewport: camera })
@@ -241,7 +253,7 @@ describe('map routers', () => {
   )
 
   it.each(['pointer', 'keyboard'])(
-    'stops an in-flight camera focus without moving when activated by %s',
+    'replaces an in-flight camera focus when activated by %s',
     async (input) => {
       const { camera, canvas, handle, pointer } = await setup(false, false, navigation)
       const webButton =
@@ -262,7 +274,10 @@ describe('map routers', () => {
       }
 
       expect(camera.plugins.remove).toHaveBeenCalledWith('animate')
-      expect(camera.animate).toHaveBeenCalledTimes(1)
+      expect(camera.animate).toHaveBeenCalledTimes(2)
+      expect(camera.animate).toHaveBeenLastCalledWith(
+        expect.objectContaining({ position: { x: 266, y: 75 } }),
+      )
       expect(camera.setZoom).not.toHaveBeenCalled()
       expect(camera.moveCenter).not.toHaveBeenCalled()
       expect(camera.center).toEqual(center)
@@ -270,6 +285,47 @@ describe('map routers', () => {
       expect(webButton.getAttribute('aria-pressed')).toBe('true')
     },
   )
+
+  it('responds while held and releases one pulse along each outgoing branch', async () => {
+    const { camera, canvas, pointer, tick } = await setup(false, false, {
+      ...navigation,
+      routes: navigation.routes.filter(({ from }) => from.id === 'web'),
+    })
+    const button = canvas.parentElement!.querySelector('[data-router-id="web"]')
+    const layer = camera.getChildByLabel('Map navigation')!
+    const pulses = layer.getChildByLabel('Map route pulses') as Graphics
+    const contacts = layer.getChildByLabel('Router route junctions') as Graphics
+
+    pointer('pointerdown', 266, 'mouse', 1, 75)
+    tick(50)
+    expect(button?.getAttribute('aria-pressed')).toBe('false')
+    expect(contacts.context.instructions).toHaveLength(4)
+    pointer('pointermove', 296, 'mouse', 1, 75)
+    for (let frame = 0; frame < 12; frame++) tick(50)
+    expect(contacts.context.instructions).toHaveLength(0)
+    pointer('pointerup', 296, 'mouse', 1, 75)
+    expect(button?.getAttribute('aria-pressed')).toBe('false')
+
+    pointer('pointerdown', 266, 'mouse', 1, 75)
+    pointer('pointerup', 266, 'mouse', 1, 75)
+    tick(50)
+    expect(button?.getAttribute('aria-pressed')).toBe('true')
+    expect(pulses.context.instructions).toHaveLength(2)
+    for (let frame = 0; frame < 12; frame++) tick(50)
+    expect(pulses.context.instructions).toHaveLength(0)
+
+    pointer('pointerdown', 266, 'mouse', 1, 75)
+    pointer('pointerup', 266, 'mouse', 1, 75)
+    tick(50)
+    expect(pulses.context.instructions).toHaveLength(2)
+  })
+
+  it('centers a selected router immediately with reduced motion', async () => {
+    const { camera, canvas } = await setup(true, false, navigation)
+    canvas.parentElement!.querySelector<HTMLButtonElement>('[data-router-id="web"]')!.click()
+    expect(camera.moveCenter).toHaveBeenLastCalledWith({ x: 266, y: 75 })
+    expect(camera.animate).not.toHaveBeenCalled()
+  })
 
   it('provides positioned native controls and clears route selection on a repository click', async () => {
     const { canvas, handle, pointer, callbacks, abort } = await setup(true, false, navigation)
@@ -464,7 +520,7 @@ describe('map discovery results', () => {
     expect(matchedEdges?.alpha).toBe(1)
     expect(matchedMarks?.alpha).toBe(1)
     expect(excludedLine).toHaveBeenCalledExactlyOnceWith(200, 150)
-    expect(matchedLine).toHaveBeenCalledExactlyOnceWith(100, 150)
+    expect(matchedLine).not.toHaveBeenCalled()
     expect(excludedMark).toHaveBeenCalledExactlyOnceWith(
       200,
       expect.any(Number),
@@ -474,7 +530,10 @@ describe('map discovery results', () => {
 
     handle.setMatchingIds(new Set(['c', 'a']))
     expect(excludedLine).toHaveBeenCalledTimes(1)
-    expect(matchedLine).toHaveBeenCalledTimes(1)
+    expect(matchedLine).not.toHaveBeenCalled()
+
+    handle.setMatchingIds(new Set(['b', 'c']))
+    expect(matchedLine).toHaveBeenCalledExactlyOnceWith(200, 150)
 
     handle.setMatchingIds(new Set(['a', 'b', 'c']))
     expect(matchedEdges?.visible).toBe(false)

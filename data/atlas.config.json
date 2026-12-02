@@ -4,7 +4,7 @@
   "subtitle": "A curated map of public projects for building, testing, and visualizing web apps",
   "theme": "dark",
   "layout": {
-    "algorithmVersion": 1,
+    "algorithmVersion": 2,
     "seed": 42,
     "nodeSpacing": 72,
     "clusterSpacing": 160,

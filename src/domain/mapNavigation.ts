@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { findOverlappingCircles } from '../layout/geometry.ts'
 import type { AtlasLayout, Bounds } from '../layout/layoutSchema.ts'
+import { routerLightExtent } from './routerGeometry.ts'
 
 export const mapNavigationFile = 'map-navigation.json'
 
@@ -21,7 +22,12 @@ export const mapNavigationSchema = z.strictObject({
       radius: z.number().positive(),
     }),
   ),
-  routes: z.array(z.strictObject({ from: endpoint, to: endpoint })),
+  routes: z.array(
+    z.strictObject({
+      from: z.strictObject({ kind: z.literal('router'), id: endpointId }),
+      to: endpoint,
+    }),
+  ),
 })
 
 export type MapNavigation = z.infer<typeof mapNavigationSchema>
@@ -63,7 +69,11 @@ export function assertRouterPlacement(navigation: MapNavigation, layout: AtlasLa
       radius,
       endpoint: `region:${categoryId}`,
     })),
-    ...navigation.routers.map((router) => ({ ...router, endpoint: `router:${router.id}` })),
+    ...navigation.routers.map((router) => ({
+      ...router,
+      radius: router.radius * routerLightExtent,
+      endpoint: `router:${router.id}`,
+    })),
   ]
   const overlap = findOverlappingCircles(circles)
   if (overlap) {
