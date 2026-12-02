@@ -1,0 +1,333 @@
+import { Graphics, Sprite } from 'pixi.js'
+import { Viewport } from 'pixi-viewport'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { AtlasSceneData, AtlasSceneNode } from '../atlas/createAtlasSceneModel'
+import { mountAtlasScene, type NodeAnchor } from '../atlas/mountAtlasScene'
+
+const { captureCamera } = vi.hoisted(() => ({ captureCamera: vi.fn<(camera: Viewport) => void>() }))
+
+vi.mock('pixi.js', async (importOriginal) => {
+  const pixi = await importOriginal<typeof import('pixi.js')>()
+  return {
+    ...pixi,
+    Application: class {
+      canvas = document.createElement('canvas')
+      screen = { width: 400, height: 300 }
+      stage = new pixi.Container()
+      renderer = {
+        resolution: 1,
+        generateTexture: () => new pixi.Texture({}),
+        resize() {},
+      }
+
+      async init() {
+        this.canvas.getBoundingClientRect = () => new DOMRect(0, 0, 400, 300)
+      }
+
+      render() {}
+      start() {}
+      destroy() {
+        this.canvas.remove()
+      }
+    },
+  }
+})
+
+vi.mock('pixi-viewport', async () => {
+  const { Container } = await import('pixi.js')
+  class TestViewport extends Container {
+    center = { x: 200, y: 150 }
+    pause = false
+    input = { clear: vi.fn<() => void>() }
+    plugins = { removeAll() {}, remove: vi.fn<(name: string) => void>() }
+    animate = vi.fn<Viewport['animate']>(() => this as unknown as Viewport)
+    setZoom = vi.fn<Viewport['setZoom']>(() => this as unknown as Viewport)
+    moveCenter = vi.fn<Viewport['moveCenter']>(() => this as unknown as Viewport)
+
+    constructor() {
+      super()
+      captureCamera(this as unknown as Viewport)
+    }
+
+    drag = vi.fn<Viewport['drag']>(() => this as unknown as Viewport)
+    pinch = vi.fn<Viewport['pinch']>(() => this as unknown as Viewport)
+    wheel = vi.fn<Viewport['wheel']>(() => this as unknown as Viewport)
+
+    clampZoom() {}
+    resize() {}
+    getVisibleBounds() {
+      return new DOMRect(0, 0, 400, 300)
+    }
+    toScreen(x: number, y: number) {
+      return { x, y }
+    }
+  }
+
+  return { Viewport: TestViewport }
+})
+
+const cleanup: Array<() => void> = []
+afterEach(() => {
+  for (const dispose of cleanup.splice(0)) dispose()
+  captureCamera.mockClear()
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
+
+function node(id: string, x: number, origin: AtlasSceneNode['origin']): AtlasSceneNode {
+  return { id, label: id, x, y: 150, radius: 8, color: 0xffffff, origin, starred: true }
+}
+
+async function setup(reducedMotion = false) {
+  const motionPreference = Object.assign(new EventTarget(), { matches: reducedMotion })
+  vi.stubGlobal('matchMedia', () => motionPreference)
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  )
+  const host = document.createElement('section')
+  document.body.append(host)
+  Object.defineProperties(host, {
+    clientWidth: { value: 400 },
+    clientHeight: { value: 300 },
+  })
+  const a = node('a', 100, 'owned')
+  const b = node('b', 200, 'fork')
+  const c = node('c', 300, 'external')
+  const scene: AtlasSceneData = {
+    bounds: { minX: 25, maxX: 375, minY: 25, maxY: 275 },
+    nodes: [a, b, c],
+    regions: [],
+    edges: [
+      { source: a.id, target: c.id },
+      { source: b.id, target: c.id },
+    ],
+  }
+  const abort = new AbortController()
+  cleanup.push(() => {
+    abort.abort()
+    host.remove()
+  })
+  const callbacks = {
+    selectNode: vi.fn<(node: AtlasSceneNode) => void>(),
+    positionLabel: vi.fn<(anchor: NodeAnchor | null) => void>(),
+  }
+  const handle = await mountAtlasScene(host, abort.signal, callbacks, scene)
+  const camera = captureCamera.mock.calls[0]![0]
+  const canvas = host.querySelector('canvas')!
+
+  function pointer(type: string, clientX: number) {
+    canvas.dispatchEvent(
+      new PointerEvent(type, { bubbles: true, clientX, clientY: 150, pointerId: 1 }),
+    )
+  }
+
+  return { camera, callbacks, handle, pointer, abort, motionPreference }
+}
+
+describe('map input suspension', () => {
+  it('cancels focus and drops an in-progress press until a fresh gesture starts', async () => {
+    const { camera, callbacks, handle, pointer } = await setup()
+    handle.focusNode('a')
+    pointer('pointerdown', 100)
+
+    handle.setInputEnabled(false)
+    handle.setInputEnabled(false)
+    expect(camera.pause).toBe(true)
+    expect(camera.input.clear).toHaveBeenCalledOnce()
+    expect(camera.plugins.remove).toHaveBeenCalledExactlyOnceWith('animate')
+
+    handle.focusNode('b')
+    expect(camera.animate).toHaveBeenCalledOnce()
+    pointer('pointerdown', 200)
+    pointer('pointerup', 200)
+    expect(callbacks.selectNode).not.toHaveBeenCalled()
+
+    handle.setInputEnabled(true)
+    handle.setInputEnabled(true)
+    expect(camera.pause).toBe(false)
+    expect(camera.drag).toHaveBeenCalledTimes(2)
+    expect(camera.pinch).toHaveBeenCalledTimes(2)
+    expect(camera.wheel).toHaveBeenCalledTimes(2)
+    pointer('pointerup', 100)
+    expect(callbacks.selectNode).not.toHaveBeenCalled()
+
+    pointer('pointerdown', 200)
+    pointer('pointerup', 200)
+    expect(callbacks.selectNode).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ id: 'b' }),
+    )
+    handle.focusNode('b')
+    expect(camera.animate).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('map discovery results', () => {
+  it('dims excluded graphics, including incident edges, without changing the camera', async () => {
+    const { camera, handle } = await setup()
+    const [, excludedEdges, matchedEdges, excludedMarks, matchedMarks] = camera.children.filter(
+      (child) => child instanceof Graphics,
+    ) as Graphics[]
+    const sprites = camera.children.filter((child) => child instanceof Sprite)
+    const excludedLine = vi.spyOn(excludedEdges!, 'moveTo')
+    const matchedLine = vi.spyOn(matchedEdges!, 'moveTo')
+    const excludedMark = vi.spyOn(excludedMarks!, 'circle')
+    const matchedMark = vi.spyOn(matchedMarks!, 'circle')
+    vi.mocked(camera.moveCenter).mockClear()
+    vi.mocked(camera.setZoom).mockClear()
+
+    handle.setMatchingIds(new Set(['a', 'c']))
+
+    expect(sprites.map((sprite) => sprite.alpha)).toEqual([1, 0.18, 1])
+    expect(excludedEdges?.alpha).toBe(0.18)
+    expect(excludedMarks?.alpha).toBe(0.18)
+    expect(matchedEdges?.alpha).toBe(1)
+    expect(matchedMarks?.alpha).toBe(1)
+    expect(excludedLine).toHaveBeenCalledExactlyOnceWith(200, 150)
+    expect(matchedLine).toHaveBeenCalledExactlyOnceWith(100, 150)
+    expect(excludedMark).toHaveBeenCalledExactlyOnceWith(
+      200,
+      expect.any(Number),
+      expect.any(Number),
+    )
+    expect(matchedMark.mock.calls.map(([x]) => x)).toEqual([100, 100, 300])
+
+    handle.setMatchingIds(new Set(['c', 'a']))
+    expect(excludedLine).toHaveBeenCalledTimes(1)
+    expect(matchedLine).toHaveBeenCalledTimes(1)
+
+    handle.setMatchingIds(new Set(['a', 'b', 'c']))
+    expect(matchedEdges?.visible).toBe(false)
+    expect(matchedMarks?.visible).toBe(false)
+    expect(excludedEdges?.alpha).toBe(1)
+    expect(excludedMarks?.alpha).toBe(1)
+    expect(sprites.map((sprite) => sprite.alpha)).toEqual([1, 1, 1])
+    expect(camera.moveCenter).not.toHaveBeenCalled()
+    expect(camera.setZoom).not.toHaveBeenCalled()
+  })
+
+  it('drops filtered hits and hides or restores the current label using the same results', async () => {
+    const { callbacks, handle, pointer } = await setup()
+    handle.setSelection('b')
+    expect(callbacks.positionLabel).toHaveBeenLastCalledWith({
+      x: 200,
+      y: 150,
+      width: 400,
+      height: 300,
+    })
+    pointer('pointerdown', 200)
+    handle.setMatchingIds(new Set(['a', 'c']))
+    expect(callbacks.positionLabel).toHaveBeenLastCalledWith(null)
+    pointer('pointerup', 200)
+    pointer('pointerdown', 200)
+    pointer('pointerup', 200)
+    expect(callbacks.selectNode).not.toHaveBeenCalled()
+
+    handle.setMatchingIds(new Set(['a', 'b', 'c']))
+    expect(callbacks.positionLabel).toHaveBeenLastCalledWith({
+      x: 200,
+      y: 150,
+      width: 400,
+      height: 300,
+    })
+    pointer('pointerdown', 200)
+    pointer('pointerup', 200)
+    expect(callbacks.selectNode).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ id: 'b' }),
+    )
+  })
+})
+
+describe('map focus', () => {
+  it('replaces its only animation and cancels when filters exclude the active target', async () => {
+    const { camera, handle } = await setup()
+    handle.focusNode('a')
+    expect(camera.animate).toHaveBeenLastCalledWith(
+      expect.objectContaining({ position: { x: 100, y: 150 } }),
+    )
+    expect(camera.plugins.remove).not.toHaveBeenCalled()
+
+    handle.focusNode('b')
+    expect(camera.plugins.remove).toHaveBeenCalledExactlyOnceWith('animate')
+    expect(camera.animate).toHaveBeenLastCalledWith(
+      expect.objectContaining({ position: { x: 200, y: 150 } }),
+    )
+    handle.setMatchingIds(new Set(['b', 'c']))
+    expect(camera.plugins.remove).toHaveBeenCalledTimes(1)
+    handle.setMatchingIds(new Set(['c']))
+    expect(camera.plugins.remove).toHaveBeenCalledTimes(2)
+    handle.focusNode('b')
+    expect(camera.animate).toHaveBeenCalledTimes(2)
+  })
+
+  it.each(['drag-start', 'pinch-start', 'wheel-start'])(
+    'cancels focus at %s without changing selection',
+    async (eventName) => {
+      const { camera, callbacks, handle } = await setup()
+      handle.setSelection('a')
+      handle.focusNode('a')
+      callbacks.positionLabel.mockClear()
+
+      camera.emit(eventName)
+
+      expect(camera.plugins.remove).toHaveBeenCalledExactlyOnceWith('animate')
+      expect(callbacks.positionLabel).not.toHaveBeenCalled()
+      expect(callbacks.selectNode).not.toHaveBeenCalled()
+    },
+  )
+
+  it('cancels on selection, reset, and teardown, and resets to canonical bounds', async () => {
+    const { camera, callbacks, handle, abort } = await setup()
+    handle.setSelection('a')
+    handle.focusNode('a')
+    handle.setSelection('b')
+    expect(camera.plugins.remove).toHaveBeenCalledTimes(1)
+
+    handle.focusNode('b')
+    handle.setMatchingIds(new Set(['b']))
+    const initialZoom = vi.mocked(camera.setZoom).mock.calls[0]![0]
+    handle.resetView()
+    expect(camera.plugins.remove).toHaveBeenCalledTimes(2)
+    expect(camera.moveCenter).toHaveBeenLastCalledWith({ x: 200, y: 150 })
+    expect(camera.setZoom).toHaveBeenLastCalledWith(initialZoom)
+    expect(callbacks.positionLabel).toHaveBeenLastCalledWith({
+      x: 200,
+      y: 150,
+      width: 400,
+      height: 300,
+    })
+
+    handle.focusNode('b')
+    abort.abort()
+    expect(camera.plugins.remove).toHaveBeenCalledTimes(3)
+    handle.focusNode('b')
+    expect(camera.animate).toHaveBeenCalledTimes(3)
+  })
+
+  it('finishes in-flight focus immediately when reduced motion is enabled', async () => {
+    const { camera, handle, motionPreference, abort } = await setup()
+    const removeListener = vi.spyOn(motionPreference, 'removeEventListener')
+    handle.focusNode('a')
+    expect(camera.animate).toHaveBeenCalledOnce()
+
+    motionPreference.matches = true
+    motionPreference.dispatchEvent(new Event('change'))
+    expect(camera.plugins.remove).toHaveBeenCalledExactlyOnceWith('animate')
+    expect(camera.animate).toHaveBeenCalledOnce()
+    expect(camera.moveCenter).toHaveBeenLastCalledWith({ x: 100, y: 150 })
+
+    abort.abort()
+    expect(removeListener).toHaveBeenCalledExactlyOnceWith('change', expect.any(Function))
+  })
+
+  it('uses the same viewport for immediate reduced-motion focus', async () => {
+    const { camera, handle } = await setup(true)
+    handle.focusNode('a')
+    expect(camera.animate).not.toHaveBeenCalled()
+    expect(camera.moveCenter).toHaveBeenLastCalledWith({ x: 100, y: 150 })
+    expect(camera.setZoom).toHaveBeenLastCalledWith(expect.any(Number))
+  })
+})
