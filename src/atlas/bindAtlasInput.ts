@@ -3,6 +3,7 @@ export const dragThreshold = 5
 interface AtlasInputOptions<Node> {
   hitNode: (clientX: number, clientY: number) => Node | undefined
   selectNode: (node: Node) => void
+  activateEmptySpace?: () => void
   contextAction?: (node: Node) => void
 }
 
@@ -10,7 +11,7 @@ interface Candidate<Node> {
   pointerId: number
   x: number
   y: number
-  node: Node
+  node?: Node
 }
 
 export function bindAtlasInput<Node extends { id: string }>(
@@ -36,7 +37,9 @@ export function bindAtlasInput<Node extends { id: string }>(
     }
 
     const node = options.hitNode(event.clientX, event.clientY)
-    if (node) candidate = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, node }
+    if (node || options.activateEmptySpace) {
+      candidate = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, node }
+    }
   }
 
   function pointerMove(event: PointerEvent) {
@@ -49,13 +52,16 @@ export function bindAtlasInput<Node extends { id: string }>(
     if (!activePointers.delete(event.pointerId)) return
     const pending = candidate
     candidate = undefined
-    if (
-      pending?.pointerId === event.pointerId &&
-      event.button === 0 &&
-      !hasMoved(event, pending) &&
-      options.hitNode(event.clientX, event.clientY)?.id === pending.node.id
-    ) {
-      options.selectNode(pending.node)
+    if (pending?.pointerId !== event.pointerId || event.button !== 0 || hasMoved(event, pending)) {
+      return
+    }
+
+    const node = options.hitNode(event.clientX, event.clientY)
+    if (pending.node) {
+      if (node?.id === pending.node.id) options.selectNode(pending.node)
+    } else if (!node && event.composedPath().includes(canvas)) {
+      const hit = canvas.ownerDocument.elementFromPoint?.(event.clientX, event.clientY)
+      if (!hit || hit === canvas) options.activateEmptySpace?.()
     }
   }
 

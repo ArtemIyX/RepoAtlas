@@ -5,7 +5,6 @@ import type { MapLabel } from './atlas/mapLabels'
 import type { AtlasSceneSelection, NodeHoverTarget } from './atlas/mountAtlasScene'
 import CosmicSearch from './components/CosmicSearch.vue'
 import NebulaSky from './components/NebulaSky.vue'
-import RepositoryDetailsDialog from './components/RepositoryDetailsDialog.vue'
 import RepositoryDiscovery from './components/RepositoryDiscovery.vue'
 import RepositoryHoverCard from './components/RepositoryHoverCard.vue'
 import {
@@ -38,6 +37,7 @@ const skyPreferenceKey = 'repoatlas.staticSky'
 const searchControl = ref<InstanceType<typeof CosmicSearch> | null>(null)
 const activeSearchId = ref<string>()
 const visibleHover = shallowRef<NodeHoverTarget | null>(null)
+const pinnedTarget = shallowRef<NodeHoverTarget | null>(null)
 let pointerTarget: NodeHoverTarget | null = null
 let previewTimer: ReturnType<typeof setTimeout> | undefined
 let pointerOnCard = false
@@ -99,10 +99,6 @@ const hoverEnabled = computed(
 const hoverRepository = computed(() => {
   const hovered = visibleHover.value
   return hovered ? model.value?.catalog.getRepository(hovered.id) : undefined
-})
-const hoverAccent = computed(() => {
-  const categoryId = hoverRepository.value?.primaryCategoryId
-  return categoryId ? model.value?.catalog.getCategory(categoryId)?.color : undefined
 })
 const hasSearchScope = computed(() => {
   const { categoryIds, provenance, tags, includeArchived } = filters.value
@@ -190,7 +186,7 @@ function focusMapRegion() {
 }
 
 function openSearch(initialText?: string) {
-  if (!searchAvailable.value || selectedRepositoryId.value) return
+  if (!searchAvailable.value) return
   if (initialText !== undefined) query.value = initialText
   searchOpen.value = true
   void nextTick(() => searchControl.value?.focusInput())
@@ -222,8 +218,21 @@ function focusCategory(id: string) {
   focusMapRegion()
 }
 
+function handlePinnedEscape(event: KeyboardEvent) {
+  if (
+    event.key !== 'Escape' ||
+    event.defaultPrevented ||
+    event.isComposing ||
+    !selectedRepositoryId.value
+  )
+    return
+  event.preventDefault()
+  event.stopPropagation()
+  closeRepository()
+}
+
 function handleShortcuts(event: KeyboardEvent) {
-  if (event.defaultPrevented || event.isComposing || selectedRepositoryId.value) return
+  if (event.defaultPrevented || event.isComposing) return
   if (event.code === 'KeyG' && event.altKey && event.shiftKey && !event.ctrlKey && !event.metaKey) {
     if (!canSwitchSky.value) return
     event.preventDefault()
@@ -231,6 +240,7 @@ function handleShortcuts(event: KeyboardEvent) {
     return
   }
   const target = event.target instanceof Element ? event.target : null
+  if (target?.closest('.repository-dialog')) return
   const editing = target?.closest(
     'input, textarea, select, [contenteditable]:not([contenteditable="false"])',
   )
@@ -265,9 +275,21 @@ const selectedRepository = computed(() => {
   return id ? model.value?.catalog.getRepository(id) : undefined
 })
 
-const selectedProfile = computed(() =>
-  selectedRepository.value ? getRepositoryContent(selectedRepository.value.id) : undefined,
+const cardRepository = computed(() => selectedRepository.value ?? hoverRepository.value)
+const cardProfile = computed(() =>
+  cardRepository.value ? getRepositoryContent(cardRepository.value.id) : undefined,
 )
+const cardAnchor = computed(() =>
+  selectedRepositoryId.value
+    ? pinnedTarget.value?.id === selectedRepositoryId.value
+      ? pinnedTarget.value.anchor
+      : null
+    : (visibleHover.value?.anchor ?? null),
+)
+const cardAccent = computed(() => {
+  const categoryId = cardRepository.value?.primaryCategoryId
+  return categoryId ? model.value?.catalog.getCategory(categoryId)?.color : undefined
+})
 
 const mapSelectedId = computed(() => {
   const id = selectedRepositoryId.value ?? focusedRepositoryId.value
@@ -283,16 +305,17 @@ watch(mapSelectedId, (id) => sceneSelection?.setSelection(id), { flush: 'sync' }
 
 function openRepository(id: string, opener?: HTMLElement) {
   if (!navigation || !model.value?.catalog.getRepository(id)) return
-  if (!selectedRepositoryId.value) detailsOpener = opener
+  detailsOpener = opener
   navigation.open(id)
 }
 
 function applyLocation(location: RepositoryLocation) {
   linkError.value = ''
   if (location.kind === 'repository' && model.value?.catalog.getRepository(location.id)) {
-    sceneSelection?.setInputEnabled(false)
+    if (location.id !== selectedRepositoryId.value) pinnedTarget.value = null
     selectedRepositoryId.value = location.id
     focusedRepositoryId.value = undefined
+    sceneSelection?.setPinnedRepository(location.id)
     return
   }
   if (location.kind !== 'overview') {
@@ -318,9 +341,10 @@ async function hideRepository() {
   const opener = detailsOpener
   detailsOpener = undefined
   selectedRepositoryId.value = undefined
+  pinnedTarget.value = null
+  sceneSelection?.setPinnedRepository(undefined)
   await nextTick()
   if (selectedRepositoryId.value || lifetime.signal.aborted) return
-  sceneSelection?.setInputEnabled(true)
   if (opener?.isConnected) opener.focus()
   else if (status.value === 'renderer-error') discoveryPanel.value?.focusResult()
   else if (searchOpen.value) searchControl.value?.focusInput()
@@ -381,6 +405,7 @@ onMounted(async () => {
     return
   }
   navigation = startRepositoryNavigation(window, applyLocation)
+  window.addEventListener('keydown', handlePinnedEscape, { capture: true, signal: lifetime.signal })
   window.addEventListener('keydown', handleShortcuts, { signal: lifetime.signal })
   if (model.value.scene.nodes.length === 0) {
     status.value = 'empty'
@@ -395,9 +420,11 @@ onMounted(async () => {
       lifetime.signal,
       {
         selectNode(node) {
-          if (!selectedRepositoryId.value && results.value?.matchingIds.has(node.id)) {
-            openRepository(node.id)
-          }
+          if (results.value?.matchingIds.has(node.id)) openRepository(node.id)
+        },
+        activateEmptySpace: closeRepository,
+        positionPinnedRepository(target) {
+          pinnedTarget.value = target
         },
         focusCategory() {
           focusedRepositoryId.value = undefined
@@ -407,7 +434,7 @@ onMounted(async () => {
         },
         labelUiElements: mapLabelUiElements,
         labelUiState: () => [searchOpen.value, hasSearchScope.value, Boolean(linkError.value)],
-        previewLabelId: () => visibleHover.value?.id,
+        previewLabelId: () => cardRepository.value?.id,
         hoverNode: updateHover,
       },
       model.value.scene,
@@ -416,7 +443,7 @@ onMounted(async () => {
     sceneSelection = selection
     if (results.value) sceneSelection.setMatchingIds(results.value.matchingIds)
     sceneSelection.setSelection(mapSelectedId.value)
-    sceneSelection.setInputEnabled(!selectedRepositoryId.value)
+    sceneSelection.setPinnedRepository(selectedRepositoryId.value)
     status.value = 'ready'
     sceneSelection.setSearchCandidate(searchCandidate.value)
     sceneSelection.setHoverEnabled(hoverEnabled.value)
@@ -458,7 +485,7 @@ onBeforeUnmount(() => {
       <div ref="canvasHost" class="atlas-canvas"></div>
       <TransitionGroup name="atlas-label" tag="div" class="atlas-labels" aria-hidden="true">
         <p
-          v-for="label in selectedRepositoryId ? [] : mapLabels"
+          v-for="label in mapLabels"
           :key="label.id"
           class="atlas-node-label"
           :class="{ 'atlas-node-label--active': label.active }"
@@ -478,13 +505,6 @@ onBeforeUnmount(() => {
       <p v-else-if="status === 'catalog-error'" class="atlas-status" role="alert">
         The published catalog could not be loaded.
       </p>
-      <RepositoryHoverCard
-        :repository="hoverRepository"
-        :anchor="visibleHover?.anchor ?? null"
-        :accent="hoverAccent"
-        @enter="enterPreview"
-        @leave="leavePreview"
-      />
     </section>
 
     <div v-if="searchAvailable && !searchOpen" id="atlas-map-hints" class="atlas-hints">
@@ -562,11 +582,15 @@ onBeforeUnmount(() => {
       />
     </section>
 
-    <RepositoryDetailsDialog
-      v-if="selectedRepository"
-      :repository="selectedRepository"
-      :profile="selectedProfile"
+    <RepositoryHoverCard
+      :repository="cardRepository"
+      :profile="cardProfile"
+      :anchor="cardAnchor"
+      :accent="cardAccent"
+      :pinned="Boolean(selectedRepository)"
       :outside-results="mapSelectedId === undefined"
+      @enter="enterPreview"
+      @leave="leavePreview"
       @close="closeRepository"
       @reveal="revealSelectedRepository"
     />
@@ -769,6 +793,10 @@ body {
   min-block-size: 100dvh;
   block-size: auto;
   overflow: visible;
+}
+
+.atlas--fallback :deep(.repository-preview) {
+  position: fixed;
 }
 
 .atlas-fallback {

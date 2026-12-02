@@ -2,21 +2,23 @@
 import { computed, ref, watch } from 'vue'
 import type { NodeAnchor } from '../atlas/mountAtlasScene'
 import type { CatalogRepository } from '../domain/catalog'
+import type { RepositoryContent } from '../domain/repositoryContentTypes'
+import { repositoryProfile } from '../domain/repositoryProfile'
+import RepositoryDetailsDialog from './RepositoryDetailsDialog.vue'
 
 const props = defineProps<{
   repository?: CatalogRepository
+  profile?: RepositoryContent
   anchor: NodeAnchor | null
   accent?: string
+  pinned?: boolean
+  outsideResults?: boolean
 }>()
-const emit = defineEmits<{ enter: []; leave: [] }>()
+const emit = defineEmits<{ enter: []; leave: []; close: []; reveal: [] }>()
 
 const card = ref<HTMLElement | null>(null)
 const cardSize = ref({ width: 336, height: 156 })
-const provenance = {
-  owned: 'Owned project',
-  fork: 'Fork',
-  external: 'External repository',
-} as const
+const cardMode = computed(() => (props.pinned ? (props.anchor ? 'anchored' : 'docked') : 'preview'))
 
 watch(card, (element, _, onCleanup) => {
   if (!element) return
@@ -33,8 +35,8 @@ watch(card, (element, _, onCleanup) => {
   onCleanup(() => observer.disconnect())
 })
 
-const copy = computed(
-  () => props.repository?.purpose?.trim() || props.repository?.description.trim(),
+const display = computed(() =>
+  props.repository ? repositoryProfile(props.repository, props.profile) : undefined,
 )
 
 function clamp(value: number, lower: number, upper: number) {
@@ -42,14 +44,18 @@ function clamp(value: number, lower: number, upper: number) {
 }
 
 const placement = computed(() => {
+  const accent = { '--preview-accent': props.accent ?? '#00ffff' }
   const anchor = props.anchor
-  if (!anchor) return undefined
+  if (!anchor) return accent
 
   const { x, y, width, height } = anchor
   const sideInset = Math.min(20, width / 8)
   const topInset = Math.min(92, height / 5)
   const bottomInset = Math.min(80, height / 5)
-  const cardWidth = Math.min(cardSize.value.width, width - sideInset * 2)
+  const cardWidth = Math.min(
+    props.pinned ? Math.min(640, width * 0.53) : cardSize.value.width,
+    width - sideInset * 2,
+  )
   const cardHeight = Math.min(cardSize.value.height, height - topInset - bottomInset)
   const gap = 16
   const rightSpace = width - sideInset - x
@@ -84,36 +90,50 @@ const placement = computed(() => {
     '--preview-star-y': `${y}px`,
     '--preview-line-angle': `${Math.atan2(dy, dx)}rad`,
     '--preview-line-length': `${Math.hypot(dx, dy)}px`,
-    '--preview-accent': props.accent ?? '#00ffff',
+    '--preview-pinned-width': `${cardWidth}px`,
+    ...accent,
   }
 })
 </script>
 
 <template>
   <Transition name="star-preview">
-    <div v-if="repository && placement" class="repository-preview" :style="placement">
-      <span class="repository-preview__tether" aria-hidden="true"></span>
+    <div
+      v-if="repository && display && (anchor || pinned)"
+      class="repository-preview"
+      :data-card-mode="cardMode"
+      :style="placement"
+    >
+      <span v-if="anchor" class="repository-preview__tether" aria-hidden="true"></span>
       <article
         ref="card"
         class="repository-hover-card"
-        role="tooltip"
-        @pointerenter="$event.pointerType === 'mouse' && emit('enter')"
-        @pointerleave="$event.pointerType === 'mouse' && emit('leave')"
+        @pointerenter="!pinned && $event.pointerType === 'mouse' && emit('enter')"
+        @pointerleave="!pinned && $event.pointerType === 'mouse' && emit('leave')"
       >
-        <header class="repository-hover-card__header">
-          <span class="repository-hover-card__star" aria-hidden="true"></span>
-          <div class="repository-hover-card__identity">
-            <p class="repository-hover-card__title">{{ repository.owner }}/{{ repository.name }}</p>
-            <p class="repository-hover-card__provenance">
-              {{ provenance[repository.origin]
-              }}<template v-if="repository.starred"> · Starred</template>
-            </p>
-          </div>
-        </header>
-        <p v-if="copy" class="repository-hover-card__copy">{{ copy }}</p>
-        <ul v-if="repository.tags.length" class="repository-hover-card__tags" aria-label="Tags">
-          <li v-for="(tag, index) in repository.tags.slice(0, 3)" :key="index">{{ tag }}</li>
-        </ul>
+        <RepositoryDetailsDialog
+          v-if="pinned"
+          :key="repository.id"
+          :repository="repository"
+          :profile="profile"
+          :outside-results="outsideResults"
+          @close="emit('close')"
+          @reveal="emit('reveal')"
+        />
+        <div v-else role="tooltip">
+          <header class="repository-hover-card__header">
+            <span class="repository-hover-card__star" aria-hidden="true"></span>
+            <div class="repository-hover-card__identity">
+              <p class="repository-hover-card__title">{{ display.slug }}</p>
+            </div>
+          </header>
+          <p v-if="display.description" class="repository-hover-card__copy">
+            {{ display.description }}
+          </p>
+          <ul v-if="display.topics.length" class="repository-hover-card__tags" aria-label="Topics">
+            <li v-for="topic in display.topics" :key="topic">{{ topic }}</li>
+          </ul>
+        </div>
       </article>
     </div>
   </Transition>
@@ -123,7 +143,7 @@ const placement = computed(() => {
 .repository-preview {
   position: absolute;
   inset: 0;
-  z-index: 4;
+  z-index: 5;
   pointer-events: none;
 }
 
@@ -156,7 +176,44 @@ const placement = computed(() => {
     0 0 24px color-mix(in srgb, var(--preview-accent) 12%, transparent),
     0 12px 30px #030510bf;
   pointer-events: auto;
-  transform-origin: var(--preview-origin);
+  transform-origin: var(--preview-origin, center);
+  transition:
+    top 180ms ease-out,
+    left 180ms ease-out,
+    width 200ms ease-out,
+    max-height 200ms ease-out,
+    transform 200ms ease-out;
+}
+
+.repository-preview:not([data-card-mode='preview']) .repository-hover-card {
+  --pinned-card-height: var(
+    --preview-max-height,
+    calc(100dvh - min(92px, 20dvh) - min(80px, 20dvh))
+  );
+  width: var(--preview-pinned-width, min(40rem, 53dvw));
+  max-height: var(--pinned-card-height);
+  padding: 0;
+}
+
+.repository-preview[data-card-mode='docked'] .repository-hover-card {
+  top: 50%;
+  left: max(1rem, calc(100% - min(40rem, 53dvw) - 1rem));
+  transform: translateY(-50%);
+}
+
+@media (max-width: 600px) {
+  .repository-preview:not([data-card-mode='preview']) .repository-hover-card {
+    --pinned-card-height: min(74dvh, calc(100dvh - 1rem));
+    top: 100%;
+    left: 0;
+    width: 100%;
+    border-radius: 0.875rem 0.875rem 0 0;
+    transform: translateY(-100%);
+  }
+
+  .repository-preview:not([data-card-mode='preview']) .repository-preview__tether {
+    display: none;
+  }
 }
 
 .repository-hover-card__header {
@@ -193,7 +250,8 @@ const placement = computed(() => {
   content: '';
 }
 
-.repository-hover-card :is(p, ul) {
+.repository-hover-card
+  :is(.repository-hover-card__title, .repository-hover-card__copy, .repository-hover-card__tags) {
   margin: 0;
 }
 
@@ -216,14 +274,6 @@ const placement = computed(() => {
   -webkit-line-clamp: 2;
 }
 
-.repository-hover-card__provenance {
-  padding-block-start: 0.2rem;
-  color: color-mix(in srgb, var(--preview-accent) 55%, #c0d0e7);
-  font-family: var(--atlas-mono, ui-monospace, monospace);
-  font-size: 0.68rem;
-  line-height: 1.35;
-}
-
 .repository-hover-card__copy {
   overflow: hidden;
   padding-block-start: 0.6875rem;
@@ -236,6 +286,7 @@ const placement = computed(() => {
 
 .repository-hover-card__tags {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.35rem;
   padding: 0.6875rem 0 0;
   list-style: none;
@@ -278,12 +329,13 @@ const placement = computed(() => {
   opacity: 0;
 }
 
-.star-preview-enter-from .repository-hover-card,
-.star-preview-leave-to .repository-hover-card {
+.star-preview-enter-from[data-card-mode='preview'] .repository-hover-card,
+.star-preview-leave-to[data-card-mode='preview'] .repository-hover-card {
   transform: scale(0.58);
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .repository-hover-card,
   .star-preview-enter-active,
   .star-preview-leave-active,
   .star-preview-enter-active .repository-hover-card,
@@ -291,8 +343,8 @@ const placement = computed(() => {
     transition: none;
   }
 
-  .star-preview-enter-from .repository-hover-card,
-  .star-preview-leave-to .repository-hover-card {
+  .star-preview-enter-from[data-card-mode='preview'] .repository-hover-card,
+  .star-preview-leave-to[data-card-mode='preview'] .repository-hover-card {
     transform: none;
   }
 }

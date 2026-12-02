@@ -141,7 +141,6 @@ defineExpose({ focusInput, insertText })
         v-if="activeRepository"
         class="cosmic-search__candidate"
         type="button"
-        aria-haspopup="dialog"
         @click="openCandidate($event.currentTarget as HTMLButtonElement)"
       >
         {{ activeRepository.owner }}/{{ activeRepository.name }}

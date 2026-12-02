@@ -141,6 +141,8 @@ async function setup(reducedMotion = false, touchOnly = false) {
     previewLabelId: vi.fn<() => string | undefined>(),
     hoverNode: vi.fn<(target: NodeHoverTarget | null, immediate?: boolean) => void>(),
     focusCategory: vi.fn<(id: string) => void>(),
+    positionPinnedRepository: vi.fn<(target: NodeHoverTarget | null) => void>(),
+    activateEmptySpace: vi.fn<() => void>(),
   }
   const handle = await mountAtlasScene(host, abort.signal, callbacks, scene)
   const camera = captureCamera.mock.calls[0]![0]
@@ -480,6 +482,45 @@ describe('cosmic star presentation', () => {
     expect(search?.visible).toBe(false)
     expect(selection?.visible).toBe(false)
     expect(cue.visible).toBe(false)
+  })
+})
+
+describe('pinned repository interaction', () => {
+  it('follows camera changes and waits for the star to clear the viewport edge before reattaching', async () => {
+    const { camera, callbacks, handle, tick } = await setup()
+    handle.setPinnedRepository('a')
+    expect(callbacks.positionPinnedRepository).toHaveBeenLastCalledWith({
+      id: 'a',
+      anchor: { x: 100, y: 150, width: 400, height: 300 },
+    })
+    const toScreen = vi.spyOn(camera, 'toScreen').mockReturnValue(new Point(-2, 150))
+    tick()
+    expect(callbacks.positionPinnedRepository).toHaveBeenLastCalledWith(null)
+    toScreen.mockReturnValue(new Point(5, 150))
+    tick()
+    expect(callbacks.positionPinnedRepository).toHaveBeenCalledTimes(2)
+    toScreen.mockReturnValue(new Point(25, 150))
+    tick()
+    tick()
+    expect(callbacks.positionPinnedRepository).toHaveBeenCalledTimes(3)
+    expect(callbacks.positionPinnedRepository).toHaveBeenLastCalledWith({
+      id: 'a',
+      anchor: { x: 25, y: 150, width: 400, height: 300 },
+    })
+  })
+
+  it('keeps category and star clicks separate from empty map clicks', async () => {
+    const { callbacks, pointer } = await setup()
+    pointer('pointerdown', 380, 'touch')
+    pointer('pointerup', 380, 'touch')
+    expect(callbacks.activateEmptySpace).toHaveBeenCalledOnce()
+    pointer('pointerdown', 155)
+    pointer('pointerup', 155)
+    expect(callbacks.focusCategory).toHaveBeenCalledWith('b')
+    pointer('pointerdown', 100)
+    pointer('pointerup', 100)
+    expect(callbacks.selectNode).toHaveBeenCalledOnce()
+    expect(callbacks.activateEmptySpace).toHaveBeenCalledOnce()
   })
 })
 

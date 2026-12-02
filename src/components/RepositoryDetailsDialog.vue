@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import type { CatalogRepository } from '../domain/catalog'
-import { discoveryTagKey } from '../domain/discoveryFilters'
+import { repositoryProfile } from '../domain/repositoryProfile'
 import {
   parseRepositoryReadmeAsset,
   repositoryContentUrl,
@@ -17,7 +17,6 @@ const props = defineProps<{
   outsideResults?: boolean
 }>()
 const emit = defineEmits<{ close: []; reveal: [] }>()
-const dialog = ref<HTMLDialogElement | null>(null)
 const heading = ref<HTMLHeadingElement | null>(null)
 const scrollBody = ref<HTMLElement | null>(null)
 const profileHeader = ref<HTMLElement | null>(null)
@@ -34,18 +33,10 @@ let summaryScroll = 0
 const copyState = ref<'idle' | 'copied' | 'manual'>('idle')
 let copyVersion = 0
 let copyTimer: ReturnType<typeof setTimeout> | undefined
-let backdropPress: { id: number; x: number; y: number } | undefined
 
-const owner = computed(() => props.profile?.owner ?? props.repository.owner)
-const name = computed(() => props.profile?.name ?? props.repository.name)
-const repositoryUrl = computed(() => props.profile?.url ?? props.repository.url)
-const slug = computed(() => `${owner.value}/${name.value}`)
-const description = computed(
-  () =>
-    props.profile?.description?.trim() ||
-    props.repository.description.trim() ||
-    props.repository.purpose?.trim(),
-)
+const display = computed(() => repositoryProfile(props.repository, props.profile))
+const repositoryUrl = computed(() => display.value.url)
+const description = computed(() => display.value.description)
 const coverUrl = computed(() => {
   const profile = props.profile
   return profile?.cover ? repositoryCoverUrl(profile.cover, profile.githubId) : ''
@@ -59,18 +50,6 @@ const excerpt = computed(() => {
   const text = readme.value?.excerpt?.trim()
   const normalize = (value: string | undefined) => value?.replace(/\s+/gu, ' ').toLowerCase()
   return text && normalize(text) !== normalize(description.value) ? text : ''
-})
-const topics = computed(() => {
-  const seen = new Set<string>()
-  return (props.profile?.topics ?? props.repository.tags)
-    .map((tag) => tag.trim())
-    .filter((tag) => {
-      const key = discoveryTagKey(tag)
-      if (!key || seen.has(key)) return false
-      seen.add(key)
-      return true
-    })
-    .slice(0, 5)
 })
 
 function resetCopyFeedback() {
@@ -168,55 +147,12 @@ async function returnToSummary() {
   openReaderButton.value?.focus({ preventScroll: true })
 }
 
-function dismiss() {
-  if (reader.value) void returnToSummary()
-  else emit('close')
-}
-
-function isBackdrop(event: PointerEvent) {
-  const element = dialog.value
-  if (!element || event.target !== element) return false
-  const { left, right, top, bottom } = element.getBoundingClientRect()
-  return (
-    event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom
-  )
-}
-
-function startBackdropPress(event: PointerEvent) {
-  backdropPress =
-    event.isPrimary && event.button === 0 && isBackdrop(event)
-      ? { id: event.pointerId, x: event.clientX, y: event.clientY }
-      : undefined
-}
-
-function cancelBackdropPress() {
-  backdropPress = undefined
-}
-
-function trackBackdropPress(event: PointerEvent) {
-  const press = backdropPress
-  if (
-    press?.id === event.pointerId &&
-    Math.hypot(event.clientX - press.x, event.clientY - press.y) > 8
-  ) {
-    cancelBackdropPress()
-  }
-}
-
-function finishBackdropPress(event: PointerEvent) {
-  trackBackdropPress(event)
-  const shouldClose = backdropPress?.id === event.pointerId && isBackdrop(event)
-  cancelBackdropPress()
-  if (shouldClose) emit('close')
-}
-
 function focusHeading() {
   if (scrollBody.value) scrollBody.value.scrollTop = 0
   heading.value?.focus({ preventScroll: true })
 }
 
 onMounted(() => {
-  dialog.value?.showModal()
   focusHeading()
   measureProfileHeader()
   if (typeof ResizeObserver !== 'undefined' && profileHeader.value) {
@@ -245,21 +181,14 @@ onBeforeUnmount(() => {
   resetCopyFeedback()
   resetReader()
   profileResize?.disconnect()
-  if (dialog.value?.open) dialog.value.close()
 })
 </script>
 
 <template>
-  <dialog
-    ref="dialog"
+  <section
     class="repository-dialog"
     :class="{ 'repository-dialog--reading': reader }"
     aria-labelledby="atlas-repository-title"
-    @cancel.prevent="dismiss"
-    @pointerdown="startBackdropPress"
-    @pointermove="trackBackdropPress"
-    @pointerup="finishBackdropPress"
-    @pointercancel="cancelBackdropPress"
   >
     <header class="repository-dialog__utility">
       <button
@@ -300,9 +229,9 @@ onBeforeUnmount(() => {
         @error="failedCover = true"
       />
       <div ref="profileHeader" class="repository-dialog__profile-header">
-        <p class="repository-dialog__owner">{{ owner }}</p>
+        <p class="repository-dialog__owner">{{ display.owner }}</p>
         <div class="repository-dialog__identity">
-          <h2 id="atlas-repository-title" ref="heading" :aria-label="slug" tabindex="-1">
+          <h2 id="atlas-repository-title" ref="heading" :aria-label="display.slug" tabindex="-1">
             <button
               type="button"
               class="repository-dialog__copy"
@@ -310,7 +239,7 @@ onBeforeUnmount(() => {
               title="Copy GitHub link"
               @click="copyGitHubLink"
             >
-              <span>{{ name }}</span>
+              <span>{{ display.name }}</span>
               <svg
                 viewBox="0 0 24 24"
                 fill="none"
@@ -327,7 +256,7 @@ onBeforeUnmount(() => {
           <a
             class="repository-dialog__icon"
             :href="repositoryUrl"
-            :aria-label="`Open ${slug} on GitHub`"
+            :aria-label="`Open ${display.slug} on GitHub`"
             title="Open on GitHub"
             target="_blank"
             rel="noopener noreferrer"
@@ -351,8 +280,8 @@ onBeforeUnmount(() => {
 
       <div class="repository-dialog__summary">
         <p v-if="description" class="repository-dialog__description">{{ description }}</p>
-        <ul v-if="topics.length" class="repository-dialog__topics" aria-label="Topics">
-          <li v-for="topic in topics" :key="topic">{{ topic }}</li>
+        <ul v-if="display.topics.length" class="repository-dialog__topics" aria-label="Topics">
+          <li v-for="topic in display.topics" :key="topic">{{ topic }}</li>
         </ul>
         <p v-if="outsideResults" class="repository-dialog__outside-results">
           This repository is outside the current results.
@@ -407,47 +336,31 @@ onBeforeUnmount(() => {
         />
       </section>
     </div>
-  </dialog>
+  </section>
 </template>
 
 <style scoped>
 .repository-dialog {
-  --dialog-surface: #16191d;
-  --dialog-border: #383e45;
-  --dialog-text: #f0f3f6;
-  --dialog-muted: #a4acb5;
+  --dialog-surface: #101a2d;
+  --dialog-border: color-mix(in srgb, var(--preview-accent, #00ffff) 24%, #172139);
+  --dialog-text: #eaf3ff;
+  --dialog-muted: #c3d3ea;
   --dialog-focus: #a8c9ff;
   --dialog-reader-surface: #111419;
-  --dialog-gutter: 28px;
-  --dialog-bottom-padding: 28px;
-  --dialog-motion-distance: 4px;
-  --dialog-motion-duration: 130ms;
-  box-sizing: border-box;
-  width: min(660px, calc(100% - 48px));
-  max-width: none;
-  max-height: calc(100dvh - 48px);
-  padding: 0;
-  overflow: hidden;
-  border: 1px solid var(--dialog-border);
-  border-radius: 0;
-  background: var(--dialog-surface);
-  color: var(--dialog-text);
-  color-scheme: dark;
-  box-shadow: 0 24px 80px #0007;
-}
-
-.repository-dialog[open] {
+  --dialog-gutter: 20px;
+  --dialog-bottom-padding: 20px;
   display: flex;
   flex-direction: column;
-  animation: repository-dialog-reveal var(--dialog-motion-duration) ease-out both;
+  min-width: 0;
+  max-height: calc(var(--pinned-card-height, 76dvh) - 2px);
+  overflow: hidden;
+  color: var(--dialog-text);
+  color-scheme: dark;
+  animation: repository-card-content 170ms ease-out both;
 }
 
 .repository-dialog--reading {
-  height: calc(100dvh - 56px);
-}
-
-.repository-dialog::backdrop {
-  background: rgb(3 6 11 / 48%);
+  height: calc(var(--pinned-card-height, 76dvh) - 2px);
 }
 
 .repository-dialog__utility {
@@ -710,10 +623,10 @@ onBeforeUnmount(() => {
   text-align: start;
 }
 
-@keyframes repository-dialog-reveal {
+@keyframes repository-card-content {
   from {
     opacity: 0;
-    transform: translateY(var(--dialog-motion-distance));
+    transform: translateY(3px);
   }
 
   to {
@@ -724,20 +637,8 @@ onBeforeUnmount(() => {
 
 @media (max-width: 600px) {
   .repository-dialog {
-    --dialog-gutter: 20px;
-    --dialog-bottom-padding: max(22px, env(safe-area-inset-bottom));
-    --dialog-motion-distance: 8px;
-    --dialog-motion-duration: 150ms;
-    inset: auto 0 0;
-    width: 100%;
-    max-height: min(85dvh, calc(100dvh - 1rem));
-    margin: 0;
-    border-inline: 0;
-    border-bottom: 0;
-  }
-
-  .repository-dialog--reading {
-    height: min(82dvh, calc(100dvh - 1rem));
+    --dialog-gutter: 16px;
+    --dialog-bottom-padding: max(20px, env(safe-area-inset-bottom));
   }
 
   .repository-dialog__cover {
@@ -750,7 +651,7 @@ onBeforeUnmount(() => {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .repository-dialog[open] {
+  .repository-dialog {
     animation: none;
   }
 }

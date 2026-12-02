@@ -21,16 +21,35 @@ const repo: CatalogRepository = {
 }
 
 describe('RepositoryHoverCard', () => {
-  it('uses the curated purpose and shows at most three tags', () => {
+  it('shows the GitHub identity, description and distinct topics without ownership labels', () => {
     const wrapper = mount(RepositoryHoverCard, {
-      props: { repository: repo, anchor: { x: 120, y: 180, width: 900, height: 650 } },
+      props: {
+        repository: repo,
+        profile: {
+          id: repo.id,
+          slug: 'Upstream/NativeWeb',
+          owner: 'Upstream',
+          name: 'NativeWeb',
+          url: 'https://github.com/Upstream/NativeWeb',
+          description: 'GitHub description',
+          topics: [' native ', 'Native', 'web', 'unreal', 'renderer', 'desktop', 'engine'],
+          defaultBranch: 'main',
+          githubId: 1,
+        },
+        anchor: { x: 120, y: 180, width: 900, height: 650 },
+      },
     })
     const tooltip = wrapper.get('[role="tooltip"]')
-    expect(tooltip.text()).toContain('Example/NativeWebUnreal')
-    expect(tooltip.text()).toContain('Owned project · Starred')
-    expect(tooltip.text()).toContain(repo.purpose)
+    expect(tooltip.text()).toContain('Upstream/NativeWeb')
+    expect(tooltip.text()).toContain('GitHub description')
+    expect(tooltip.text()).not.toMatch(/Owned project|External repository|Starred/)
     expect(tooltip.text()).not.toContain(repo.description)
-    expect(tooltip.findAll('li').map((tag) => tag.text())).toEqual(['C++', 'UE5', 'MIT'])
+    expect(
+      tooltip
+        .get('[aria-label="Topics"]')
+        .findAll('li')
+        .map((topic) => topic.text()),
+    ).toEqual(['native', 'web', 'unreal', 'renderer', 'desktop'])
     expect(tooltip.findAll('button, a, input, [tabindex]')).toHaveLength(0)
   })
 
@@ -60,6 +79,7 @@ describe('RepositoryHoverCard', () => {
     expect(placement.getPropertyValue('--preview-top')).toBe('156px')
     expect(placement.getPropertyValue('--preview-max-width')).toBe('260px')
     expect(wrapper.get('[role="tooltip"]').text()).toContain(repo.description)
+    expect(wrapper.find('[aria-label="Topics"]').exists()).toBe(false)
 
     await wrapper.setProps({ anchor: null })
     expect(wrapper.find('[role="tooltip"]').exists()).toBe(false)
@@ -69,11 +89,14 @@ describe('RepositoryHoverCard', () => {
     const wrapper = mount(RepositoryHoverCard, {
       props: { repository: repo, anchor: { x: 120, y: 180, width: 900, height: 650 } },
     })
-    const tooltip = wrapper.get('[role="tooltip"]')
-    await tooltip.trigger('pointerenter', { pointerType: 'mouse' })
-    await tooltip.trigger('pointerleave', { pointerType: 'mouse' })
-    await tooltip.trigger('pointerenter', { pointerType: 'touch' })
-    await tooltip.trigger('pointerleave', { pointerType: 'touch' })
+    const card = wrapper.get('.repository-hover-card')
+    await card.trigger('pointerenter', { pointerType: 'mouse' })
+    await card.trigger('pointerleave', { pointerType: 'mouse' })
+    await card.trigger('pointerenter', { pointerType: 'touch' })
+    await card.trigger('pointerleave', { pointerType: 'touch' })
+    await wrapper.setProps({ pinned: true })
+    await card.trigger('pointerenter', { pointerType: 'mouse' })
+    await card.trigger('pointerleave', { pointerType: 'mouse' })
     expect(wrapper.emitted('enter')).toHaveLength(1)
     expect(wrapper.emitted('leave')).toHaveLength(1)
   })

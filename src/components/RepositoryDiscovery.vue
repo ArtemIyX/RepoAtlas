@@ -199,7 +199,6 @@ defineExpose({ focusResult })
               type="button"
               :data-repository-id="repository.id"
               :aria-pressed="selectedId === repository.id"
-              aria-haspopup="dialog"
               @click="emit('select', repository.id, $event.currentTarget as HTMLButtonElement)"
             >
               {{ repository.owner }}/{{ repository.name }}

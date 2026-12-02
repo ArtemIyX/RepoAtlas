@@ -23,11 +23,14 @@ export interface NodeHoverTarget {
 interface AtlasSceneCallbacks extends MapLabelLayerCallbacks {
   selectNode: (node: AtlasSceneNode) => void
   hoverNode?: (target: NodeHoverTarget | null, immediate?: boolean) => void
+  activateEmptySpace?: () => void
+  positionPinnedRepository?: (target: NodeHoverTarget | null) => void
   focusCategory?: (id: string) => void
 }
 
 export interface AtlasSceneSelection {
   setSelection(id: string | undefined): void
+  setPinnedRepository(id: string | undefined): void
   setMatchingIds(ids: ReadonlySet<string>): void
   setInputEnabled(enabled: boolean): void
   setHoverEnabled(enabled: boolean): void
@@ -98,6 +101,8 @@ export async function mountAtlasScene(
       events: app.renderer.events,
       ticker: app.ticker,
       passiveWheel: false,
+      // Continue a map gesture through the pinned card and other HTML overlays.
+      allowPreserveDragOutside: true,
       threshold: dragThreshold,
     })
     viewport = camera
@@ -182,6 +187,8 @@ export async function mountAtlasScene(
     camera.on('zoomed', markNavigated)
 
     let selectedNode: AtlasSceneNode | undefined
+    let pinnedNode: AtlasSceneNode | undefined
+    let pinnedTarget: NodeHoverTarget | null = null
     let matchingIds: ReadonlySet<string> = new Set(nodesById.keys())
     let focusTarget: CameraFocus | undefined
     let focusedRegion: AtlasSceneRegion | undefined
@@ -311,6 +318,7 @@ export async function mountAtlasScene(
           callbacks.hoverNode?.(null, false)
         }
       }
+      if (pinnedNode) positionPinnedRepository()
       const delta = Math.min(ticker.deltaMS, 50)
       regions.draw(delta, animated)
       connectionAccents.draw(delta, animated)
@@ -531,6 +539,47 @@ export async function mountAtlasScene(
       return x >= 0 && y >= 0 && x < width && y < height ? { x, y, width, height } : null
     }
 
+    function positionPinnedRepository(initial = false) {
+      if (!callbacks.positionPinnedRepository) return
+      const previous = pinnedTarget
+      pinnedTarget = null
+      if (pinnedNode) {
+        const bounds = app.canvas.getBoundingClientRect()
+        const anchor = anchorForNode(pinnedNode, bounds)
+        const margin = Math.min(12, bounds.width / 4, bounds.height / 4)
+        if (
+          anchor &&
+          (initial ||
+            previous?.id === pinnedNode.id ||
+            (anchor.x >= margin &&
+              anchor.x < anchor.width - margin &&
+              anchor.y >= margin &&
+              anchor.y < anchor.height - margin))
+        ) {
+          if (
+            previous?.id === pinnedNode.id &&
+            previous.anchor.x === anchor.x &&
+            previous.anchor.y === anchor.y &&
+            previous.anchor.width === anchor.width &&
+            previous.anchor.height === anchor.height
+          ) {
+            pinnedTarget = previous
+            return
+          }
+          pinnedTarget = { id: pinnedNode.id, anchor }
+        }
+      }
+      if (pinnedTarget || previous) callbacks.positionPinnedRepository(pinnedTarget)
+    }
+
+    function setPinnedRepository(id: string | undefined) {
+      if (signal.aborted) return
+      const next = id === undefined ? undefined : nodesById.get(id)
+      const initial = next !== pinnedNode
+      pinnedNode = next
+      positionPinnedRepository(initial)
+    }
+
     const layout = () => {
       const { width, height, resolution } = measureHost(host)
       if (width < 2 || height < 2) return
@@ -609,6 +658,7 @@ export async function mountAtlasScene(
       camera.drag({ mouseButtons: 'left', wheel: false }).pinch().wheel({ trackpadPinch: true })
       return bindAtlasInput(app.canvas, {
         hitNode: hitMapTarget,
+        activateEmptySpace: callbacks.activateEmptySpace,
         selectNode(target) {
           if ('region' in target) {
             focusCategory(target.region.id)
@@ -650,7 +700,14 @@ export async function mountAtlasScene(
       listenerOptions,
     )
     app.canvas.addEventListener('pointercancel', interruptHover, listenerOptions)
-    window.addEventListener('blur', interruptHover, listenerOptions)
+    window.addEventListener(
+      'blur',
+      () => {
+        camera.input.clear()
+        interruptHover()
+      },
+      listenerOptions,
+    )
     document.addEventListener(
       'visibilitychange',
       () => {
@@ -686,6 +743,7 @@ export async function mountAtlasScene(
     signal.addEventListener('abort', dispose, { once: true })
     return {
       setSelection,
+      setPinnedRepository,
       setMatchingIds,
       setInputEnabled,
       setHoverEnabled,
