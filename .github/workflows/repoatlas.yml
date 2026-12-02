@@ -5,6 +5,7 @@ on:
     branches: [main]
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -14,7 +15,7 @@ defaults:
     shell: bash
 
 concurrency:
-  group: repoatlas-${{ github.event_name }}-${{ github.ref }}
+  group: repoatlas-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -91,12 +92,12 @@ jobs:
           npm ci 2>&1 | tee "$logs/install.log"
 
       - name: Configure GitHub Pages
-        if: github.event_name == 'push'
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         id: pages
         uses: actions/configure-pages@v5
 
       - name: Restore and save the repository snapshot
-        if: github.event_name == 'push'
+        if: steps.pages.outcome == 'success'
         uses: actions/cache@v5
         with:
           path: .cache/repository-content.json
@@ -104,7 +105,7 @@ jobs:
           restore-keys: repoatlas-content-v1-
 
       - name: Refresh GitHub repository content
-        if: github.event_name == 'push'
+        if: steps.pages.outcome == 'success'
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: npm run refresh:repositories 2>&1 | tee "$RUNNER_TEMP/repoatlas-build-logs/refresh.log"
@@ -112,9 +113,10 @@ jobs:
       - name: Build with the Pages base path and check the entry point
         env:
           PAGES_BASE_PATH: ${{ steps.pages.outputs.base_path }}
+          PAGES_CONFIG_OUTCOME: ${{ steps.pages.outcome }}
           REPOSITORY_NAME: ${{ github.event.repository.name }}
         run: |
-          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
+          if [[ "$PAGES_CONFIG_OUTCOME" != "success" ]]; then
             PAGES_BASE_PATH="/$REPOSITORY_NAME"
           fi
           base="${PAGES_BASE_PATH%/}/"
@@ -128,7 +130,7 @@ jobs:
           ) 2>&1 | tee "$logs/static-checks.log"
 
       - name: Upload GitHub Pages artifact
-        if: github.event_name == 'push'
+        if: steps.pages.outcome == 'success'
         uses: actions/upload-pages-artifact@v5
         with:
           path: dist
@@ -150,7 +152,7 @@ jobs:
 
   deploy:
     name: Deploy to GitHub Pages
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 15
