@@ -15,13 +15,10 @@ export interface LabelStar extends LabelPoint {
   radiusY: number
 }
 
-type LabelAnchor = 'right' | 'left' | 'below' | 'above'
-
 export interface MapLabel extends LabelBounds {
   id: string
   name: string
   active: boolean
-  anchor: LabelAnchor
 }
 
 interface NearLabelState {
@@ -36,10 +33,9 @@ const nearSwitch = 12
 export const nearLabelDelay = 80
 const regionEnter = 1.65
 const regionExit = 1.45
-const labelGap = 5
+const labelGap = 7
 const labelHeight = 19
 const padding = 6
-const anchors: readonly LabelAnchor[] = ['right', 'left', 'below', 'above']
 
 export function updateNearLabel(
   previous: NearLabelState,
@@ -114,7 +110,6 @@ interface LabelLayout {
   candidates: readonly LabelStar[]
   activeIds: ReadonlySet<string>
   obstacles: readonly LabelBounds[]
-  previous: readonly MapLabel[]
   measure: (text: string, active: boolean) => number
 }
 
@@ -127,20 +122,11 @@ function overlaps(a: LabelBounds, b: LabelBounds) {
   )
 }
 
-function place(anchor: LabelAnchor, star: LabelStar, width: number, active: boolean): MapLabel {
-  let x = star.x - width / 2
-  let y = star.y - labelHeight / 2
-  if (anchor === 'right') x = star.x + star.radiusX + labelGap
-  if (anchor === 'left') x = star.x - star.radiusX - labelGap - width
-  if (anchor === 'below') y = star.y + star.radiusY + labelGap
-  if (anchor === 'above') y = star.y - star.radiusY - labelGap - labelHeight
-  return { x, y, width, height: labelHeight, id: star.id, name: star.name, active, anchor }
-}
-
 export function placeMapLabels(layout: LabelLayout): readonly MapLabel[] {
-  const maxLabels = layout.width < 600 ? 5 : 10
-  const maxLabelWidth = Math.min(210, layout.width * 0.42)
-  const previous = new Map(layout.previous.map((label) => [label.id, label.anchor]))
+  const compact = layout.width < 600
+  const maxLabels = compact ? 5 : 10
+  const maxLabelWidth = Math.min(210, layout.width * (compact ? 0.28 : 0.42))
+  const verticalOffsets = compact ? [0, 7, 14] : [0]
   const placed: MapLabel[] = []
   const attempted = new Set<string>()
   const obstacles = [
@@ -159,19 +145,21 @@ export function placeMapLabels(layout: LabelLayout): readonly MapLabel[] {
     attempted.add(star.id)
     const active = layout.activeIds.has(star.id)
     const width = Math.min(maxLabelWidth, Math.ceil(layout.measure(star.name, active)) + 4)
-    const prior = previous.get(star.id)
+    const x = star.x - width / 2
+    if (x < padding || x + width > layout.width - padding) continue
 
-    for (const anchor of new Set(prior ? [prior, ...anchors] : anchors)) {
-      const label = place(anchor, star, width, active)
-      if (
-        label.x < padding ||
-        label.y < padding ||
-        label.x + width > layout.width - padding ||
-        label.y + label.height > layout.height - padding ||
-        obstacles.some((obstacle) => overlaps(label, obstacle))
-      ) {
-        continue
+    for (const offset of verticalOffsets) {
+      const label: MapLabel = {
+        id: star.id,
+        name: star.name,
+        active,
+        x,
+        y: star.y - star.radiusY - labelGap - labelHeight - offset,
+        width,
+        height: labelHeight,
       }
+      if (label.y < padding) break
+      if (obstacles.some((obstacle) => overlaps(label, obstacle))) continue
       placed.push(label)
       obstacles.push(label)
       break

@@ -860,6 +860,7 @@ body {
   font:
     500 13px/19px system-ui,
     sans-serif;
+  text-align: center;
   text-overflow: ellipsis;
   text-shadow:
     0 1px 3px #050611,

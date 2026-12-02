@@ -85,7 +85,7 @@ afterEach(() => {
 })
 
 function node(id: string, x: number, origin: AtlasSceneNode['origin']): AtlasSceneNode {
-  return { id, label: id, x, y: 150, radius: 8, color: 0xffffff, origin, starred: true }
+  return { id, label: id, x, y: 150, radius: 8, color: 0x78dda2, origin, starred: true }
 }
 
 async function setup(
@@ -501,14 +501,11 @@ describe('map input suspension', () => {
 describe('map discovery results', () => {
   it('dims excluded graphics, including incident edges, without changing the camera', async () => {
     const { camera, handle } = await setup()
-    const [excludedEdges, matchedEdges, excludedMarks, matchedMarks] = camera.children.filter(
-      (child) => child instanceof Graphics,
-    ) as Graphics[]
+    const excludedEdges = camera.getChildByLabel('Base connections') as Graphics
+    const matchedEdges = camera.getChildByLabel('Matching connections') as Graphics
     const sprites = camera.children.filter((child) => child instanceof Sprite)
     const excludedLine = vi.spyOn(excludedEdges!, 'moveTo')
     const matchedLine = vi.spyOn(matchedEdges!, 'moveTo')
-    const excludedMark = vi.spyOn(excludedMarks!, 'circle')
-    const matchedMark = vi.spyOn(matchedMarks!, 'circle')
     vi.mocked(camera.moveCenter).mockClear()
     vi.mocked(camera.setZoom).mockClear()
 
@@ -516,17 +513,9 @@ describe('map discovery results', () => {
 
     expect(sprites.map((sprite) => sprite.alpha)).toEqual([1, 0.18, 1])
     expect(excludedEdges?.alpha).toBe(0.18)
-    expect(excludedMarks?.alpha).toBe(0.18)
     expect(matchedEdges?.alpha).toBe(1)
-    expect(matchedMarks?.alpha).toBe(1)
     expect(excludedLine).toHaveBeenCalledExactlyOnceWith(200, 150)
     expect(matchedLine).not.toHaveBeenCalled()
-    expect(excludedMark).toHaveBeenCalledExactlyOnceWith(
-      200,
-      expect.any(Number),
-      expect.any(Number),
-    )
-    expect(matchedMark.mock.calls.map(([x]) => x)).toEqual([100, 100, 300])
 
     handle.setMatchingIds(new Set(['c', 'a']))
     expect(excludedLine).toHaveBeenCalledTimes(1)
@@ -537,9 +526,7 @@ describe('map discovery results', () => {
 
     handle.setMatchingIds(new Set(['a', 'b', 'c']))
     expect(matchedEdges?.visible).toBe(false)
-    expect(matchedMarks?.visible).toBe(false)
     expect(excludedEdges?.alpha).toBe(1)
-    expect(excludedMarks?.alpha).toBe(1)
     expect(sprites.map((sprite) => sprite.alpha)).toEqual([1, 1, 1])
     expect(camera.moveCenter).not.toHaveBeenCalled()
     expect(camera.setZoom).not.toHaveBeenCalled()
@@ -550,7 +537,7 @@ describe('map discovery results', () => {
     handle.setSelection('b')
     tick()
     expect(callbacks.positionLabels).toHaveBeenLastCalledWith([
-      expect.objectContaining({ id: 'b', x: 213 }),
+      expect.objectContaining({ id: 'b', x: 194, y: 116 }),
     ])
     pointer('pointerdown', 200)
     handle.setMatchingIds(new Set(['a', 'c']))
@@ -564,7 +551,7 @@ describe('map discovery results', () => {
     handle.setMatchingIds(new Set(['a', 'b', 'c']))
     tick()
     expect(callbacks.positionLabels).toHaveBeenLastCalledWith([
-      expect.objectContaining({ id: 'b', x: 213 }),
+      expect.objectContaining({ id: 'b', x: 194, y: 116 }),
     ])
     pointer('pointerdown', 200)
     pointer('pointerup', 200)
@@ -575,6 +562,20 @@ describe('map discovery results', () => {
 })
 
 describe('cosmic star presentation', () => {
+  it('uses distinct tints inside a shared regional hue', async () => {
+    const { camera } = await setup()
+    const cores = camera.children.filter((child) => child instanceof Sprite)
+    const tints = cores.map((core) => core.tint as number)
+    expect(tints).toHaveLength(3)
+    expect(new Set(tints).size).toBe(tints.length)
+    for (const tint of tints) {
+      const red = (tint >> 16) & 255
+      const green = (tint >> 8) & 255
+      const blue = tint & 255
+      expect(green).toBeGreaterThan(Math.max(red, blue))
+    }
+  })
+
   it('reports the canonical hovered center and clears it on leave, filter change, and input lock', async () => {
     const { handle, callbacks, pointer, tick } = await setup()
     pointer('pointermove', 100)
@@ -760,7 +761,7 @@ describe('map focus', () => {
     expect(camera.setZoom).toHaveBeenLastCalledWith(initialZoom)
     tick()
     expect(callbacks.positionLabels).toHaveBeenLastCalledWith([
-      expect.objectContaining({ id: 'b', x: 213 }),
+      expect.objectContaining({ id: 'b', x: 194, y: 116 }),
     ])
 
     handle.focusNode('b')

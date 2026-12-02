@@ -17,8 +17,34 @@ const glowDiameter = 5.2
 const cyan = 0x69f9ff
 const magenta = 0xff70ba
 
+function repositoryTint({ id, color }: AtlasSceneNode) {
+  // Stable across catalog reordering and camera updates.
+  let hash = 2166136261
+  for (let index = 0; index < id.length; index++) {
+    hash = Math.imul(hash ^ id.charCodeAt(index), 16777619)
+  }
+  hash = Math.imul(hash ^ (hash >>> 16), 0x85ebca6b)
+  hash ^= hash >>> 13
+
+  const red = (color >> 16) & 255
+  const green = (color >> 8) & 255
+  const blue = color & 255
+  const midpoint = (Math.min(red, green, blue) + Math.max(red, green, blue)) / 2
+  const saturation = 0.8 + ((hash >>> 16) & 255) / 1275
+  const shade = ((hash >>> 24) / 255) * 0.52 - 0.31
+  const warmth = (((hash >>> 8) & 255) / 255 - 0.5) * 78
+  const endpoint = shade < 0 ? 0 : 255
+  const blend = Math.abs(shade)
+  const tint = (channel: number, bias = 0) => {
+    const softened = midpoint + (channel - midpoint) * saturation
+    const shifted = softened + (endpoint - softened) * blend + bias
+    return Math.round(Math.max(0, Math.min(255, shifted)))
+  }
+  return (tint(red, warmth) << 16) | (tint(green) << 8) | tint(blue, -warmth)
+}
+
 function coreTint(color: number) {
-  const brighten = (channel: number) => Math.round(channel + 0.4 * (255 - channel))
+  const brighten = (channel: number) => Math.round(channel + 0.24 * (255 - channel))
   return (
     (brighten((color >> 16) & 255) << 16) |
     (brighten((color >> 8) & 255) << 8) |
@@ -48,17 +74,18 @@ export function createCosmicStars(
   const ambient: StarVisual[] = []
   const ambientStride = Math.max(1, Math.ceil(nodes.length / 20))
   for (const [index, node] of nodes.entries()) {
+    const tint = repositoryTint(node)
     const halo = new Sprite({ texture: haloTexture, anchor: 0.5 })
     halo.position.set(node.x, node.y)
     halo.setSize(node.radius * glowDiameter)
-    halo.tint = node.color
+    halo.tint = tint
     halo.alpha = glowAlpha
     haloLayer.addChild(halo)
 
     const core = new Sprite({ texture: coreTexture, anchor: 0.5 })
     core.position.set(node.x, node.y)
     core.setSize(node.radius * 2)
-    core.tint = coreTint(node.color)
+    core.tint = coreTint(tint)
     camera.addChild(core)
 
     const visual = { node, core, halo, matched: true, hover: 0, proximity: 0 }

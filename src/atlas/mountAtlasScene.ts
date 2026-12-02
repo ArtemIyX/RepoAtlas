@@ -234,34 +234,8 @@ export async function mountAtlasScene(
     const categoryLabels = regions.addLabels(camera)
     const stars = createCosmicStars(camera, scene.nodes, bakeTexture)
 
-    const marks = new Graphics()
-    const matchingMarks = new Graphics()
-    camera.addChild(marks, matchingMarks, stars.emphasisLayer)
-    drawMarks(marks)
-    matchingMarks.visible = false
+    camera.addChild(stars.emphasisLayer)
 
-    function drawMarks(graphics: Graphics, isDrawn: (id: string) => boolean = () => true) {
-      graphics.clear()
-      for (const node of scene.nodes) {
-        if (isDrawn(node.id)) drawProvenanceMark(graphics, node)
-      }
-    }
-
-    function drawProvenanceMark(marks: Graphics, node: AtlasSceneNode) {
-      const { x, y, radius } = node
-      if (node.origin === 'owned') {
-        marks.circle(x, y, radius * 0.7).stroke({ color: 0x101826, width: radius * 0.15 })
-      } else if (node.origin === 'fork') {
-        const half = radius * 0.37
-        marks.rect(x - half, y - half, 2 * half, 2 * half).stroke({
-          color: 0x101826,
-          width: radius * 0.15,
-        })
-      }
-      if (node.starred) {
-        marks.circle(x, y - radius * 0.35, radius * 0.23).fill(0xffe6a3)
-      }
-    }
     let hasNavigated = false
     let fitting = false
     const markNavigated = ({ type }: { type: string }) => {
@@ -563,18 +537,15 @@ export async function mountAtlasScene(
       regions.setMatchingIds(ids)
       connectionAccents.setMatchingIds(ids)
       syncRelationshipAndRegionAccents()
-      connections.alpha = marks.alpha = allMatch ? 1 : excludedAlpha
-      matchingConnections.visible = matchingMarks.visible = !allMatch
+      connections.alpha = allMatch ? 1 : excludedAlpha
+      matchingConnections.visible = !allMatch
       if (allMatch) {
         drawConnections(connections)
-        drawMarks(marks)
       } else {
         const matchesEdge = ({ source, target }: AtlasSceneData['edges'][number]) =>
           ids.has(source) && ids.has(target)
         drawConnections(connections, (edge) => !matchesEdge(edge))
         drawConnections(matchingConnections, matchesEdge)
-        drawMarks(marks, (id) => !ids.has(id))
-        drawMarks(matchingMarks, (id) => ids.has(id))
       }
       stars.setSelected(selectedNode?.id)
       stars.setCandidate(searchCandidate?.id)

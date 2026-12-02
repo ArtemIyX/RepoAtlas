@@ -481,7 +481,6 @@ describe('RepoAtlas', () => {
       y: 80,
       width: 35,
       height: 19,
-      anchor: 'right' as const,
       active: true,
     }
     callbacks.positionLabels?.([layout])
