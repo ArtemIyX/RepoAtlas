@@ -52,6 +52,43 @@ describe('atlas map gestures', () => {
     expect(selectNode).toHaveBeenCalledExactlyOnceWith(node)
   })
 
+  it.each([50, 70])(
+    'blocks the click retargeted after a qualifying touch at x=%s only',
+    (clientX) => {
+      const { pointer } = setup()
+      const control = document.createElement('button')
+      const onClick = vi.fn<() => void>()
+      control.addEventListener('click', onClick)
+      document.body.append(control)
+      cleanup.push(() => control.remove())
+      const tap = { clientX, pointerType: 'touch' }
+      const click = (detail = 1) =>
+        control.dispatchEvent(
+          new MouseEvent('click', {
+            detail,
+            clientX,
+            clientY: 60,
+            bubbles: true,
+            cancelable: true,
+          }),
+        )
+
+      pointer('pointerdown', tap)
+      pointer('pointerup', tap)
+      expect(click(0)).toBe(true)
+      expect(click()).toBe(false)
+      expect(onClick).toHaveBeenCalledOnce()
+      expect(click()).toBe(true)
+
+      pointer('pointerdown', tap)
+      pointer('pointerup', tap)
+      pointer('pointerdown', tap, control)
+      pointer('pointerup', tap, control)
+      expect(click()).toBe(true)
+      expect(onClick).toHaveBeenCalledTimes(3)
+    },
+  )
+
   it.each(['mouse', 'touch'])('activates only a true empty %s click', (pointerType) => {
     const { pointer, activateEmptySpace, selectNode } = setup()
     const empty = { clientX: 70, pointerType }

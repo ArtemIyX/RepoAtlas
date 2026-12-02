@@ -20,8 +20,11 @@ export function bindAtlasInput<Node extends { id: string }>(
 ): () => void {
   const activePointers = new Set<number>()
   let candidate: Candidate<Node> | undefined
+  let releasedTap: { x: number; y: number; timeStamp: number } | undefined
 
   function pointerDown(event: PointerEvent) {
+    // A fresh press always owns its eventual click, including a press in the popup.
+    releasedTap = undefined
     if (event.button !== 0) return
     const startsOnCanvas = event.composedPath().includes(canvas)
     if (!startsOnCanvas && (event.pointerType !== 'touch' || activePointers.size === 0)) return
@@ -58,11 +61,32 @@ export function bindAtlasInput<Node extends { id: string }>(
 
     const node = options.hitNode(event.clientX, event.clientY)
     if (pending.node) {
-      if (node?.id === pending.node.id) options.selectNode(pending.node)
+      if (node?.id === pending.node.id) activate(event, pending.node)
     } else if (!node && event.composedPath().includes(canvas)) {
       const hit = canvas.ownerDocument.elementFromPoint?.(event.clientX, event.clientY)
-      if (!hit || hit === canvas) options.activateEmptySpace?.()
+      if (!hit || hit === canvas) activate(event)
     }
+  }
+
+  function activate(event: PointerEvent, node?: Node) {
+    if (event.pointerType === 'touch') {
+      releasedTap = { x: event.clientX, y: event.clientY, timeStamp: event.timeStamp }
+    }
+    if (node) options.selectNode(node)
+    else options.activateEmptySpace?.()
+  }
+
+  function suppressTouchClick(event: MouseEvent) {
+    const tap = releasedTap
+    // A touch release can open or move a card before the browser dispatches its click.
+    // Swallow that click if it targets a control under the completed map tap.
+    if (!tap || event.detail === 0 || event.button !== 0) return
+    const elapsed = event.timeStamp - tap.timeStamp
+    if (elapsed < 0 || elapsed > 750 || hasMoved(event, tap)) return
+    releasedTap = undefined
+    if (event.composedPath().includes(canvas)) return
+    event.preventDefault()
+    event.stopImmediatePropagation()
   }
 
   function cancelPointer(event: PointerEvent) {
@@ -76,6 +100,7 @@ export function bindAtlasInput<Node extends { id: string }>(
   function resetPointers() {
     activePointers.clear()
     candidate = undefined
+    releasedTap = undefined
   }
 
   function contextMenu(event: MouseEvent) {
@@ -95,6 +120,7 @@ export function bindAtlasInput<Node extends { id: string }>(
   window.addEventListener('pointermove', pointerMove, capture)
   window.addEventListener('pointerup', pointerUp, capture)
   window.addEventListener('pointercancel', cancelPointer, capture)
+  window.addEventListener('click', suppressTouchClick, capture)
   if (options.contextAction) canvas.addEventListener('contextmenu', contextMenu, { signal })
   canvas.addEventListener('lostpointercapture', losePointerCapture, { signal })
   window.addEventListener('blur', resetPointers, { signal })
@@ -105,6 +131,6 @@ export function bindAtlasInput<Node extends { id: string }>(
   }
 }
 
-function hasMoved(event: PointerEvent, candidate: { x: number; y: number }): boolean {
+function hasMoved(event: MouseEvent, candidate: { x: number; y: number }): boolean {
   return Math.hypot(event.clientX - candidate.x, event.clientY - candidate.y) >= dragThreshold
 }
