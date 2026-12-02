@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { AtlasSceneRegion } from '../atlas/createAtlasSceneModel'
+import { createAtlasSceneModel, type AtlasSceneRegion } from '../atlas/createAtlasSceneModel'
 import { hitMapRouter, resolveMapRoutes } from '../atlas/cosmicMapRoutes'
 import {
   assertMapNavigation,
@@ -102,18 +102,47 @@ describe('map navigation routes', () => {
     expect(hitMapRouter(navigation.routers, { x: 36, y: 0 }, 40)).toBe(toolbelt)
   })
 
-  it('preserves published coordinates and only grows framing for routers outside the layout', () => {
+  it('publishes the six curated regions and keeps Tracy in Programms', () => {
+    const atlas = parseGeneratedAtlas(publishedAtlas)
+    const counts = new Map<string, number>()
+    for (const repo of atlas.repositories) {
+      counts.set(repo.primaryCategoryId, (counts.get(repo.primaryCategoryId) ?? 0) + 1)
+    }
+    expect(Object.fromEntries(counts)).toEqual({
+      programms: 9,
+      'web-ui': 9,
+      'vibe-coding': 12,
+      'random-cool-stuff': 9,
+      'featured-plugins-thirdparty': 41,
+      'own-unreal-engine-plugins': 40,
+    })
+    expect(atlas.repositories).toContainEqual(
+      expect.objectContaining({ id: 'tracy', primaryCategoryId: 'programms' }),
+    )
+    expect(atlas.repositories.map(({ id }) => id)).not.toContain('vue-router')
+    expect(atlas.layout.clusters).toHaveLength(6)
+    expect(atlas.layout.nodes).toHaveLength(120)
+  })
+
+  it('publishes three drawable routes and reserves clearance around the routers', () => {
     const atlas = parseGeneratedAtlas(publishedAtlas)
     expect(atlas.navigation).toEqual(authoredNavigation)
-    expect(atlas.navigation?.routers).toContainEqual(
-      expect.objectContaining({ id: 'web', x: 455, y: 198, radius: 58 }),
-    )
+    const { scene } = createAtlasSceneModel(atlas)
+    expect(atlas.navigation?.routes.map(({ from, to }) => [from.id, to.id])).toEqual([
+      ['web', 'web-ui'],
+      ['unreal', 'featured-plugins-thirdparty'],
+      ['unreal', 'own-unreal-engine-plugins'],
+    ])
+    const routes = resolveMapRoutes(atlas.navigation!, scene.regions)
+    expect(routes).toHaveLength(3)
+    expect(routes.every(({ from, to }) => Math.hypot(from.x - to.x, from.y - to.y) > 0)).toBe(true)
+    const { center } = atlas.layout.clusters[0]!
     expect(() => assertRouterPlacement(atlas.navigation!, atlas.layout)).not.toThrow()
     expect(() =>
       assertRouterPlacement(
         {
           ...atlas.navigation!,
-          routers: [{ ...atlas.navigation!.routers[0]!, x: 441 }],
+          routers: [{ ...atlas.navigation!.routers[0]!, ...center }],
         },
         atlas.layout,
       ),

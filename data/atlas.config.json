@@ -1,7 +1,8 @@
 {
   "schemaVersion": 1,
-  "title": "RepoAtlas starter catalog",
-  "subtitle": "A curated map of public projects for building, testing, and visualizing web apps",
+  "title": "RepoAtlas",
+  "subtitle": "ArtemIyX’s curated map of favorite repositories and Unreal Engine projects",
+  "owner": "ArtemIyX",
   "theme": "dark",
   "layout": {
     "algorithmVersion": 2,

@@ -18,8 +18,9 @@ describe('catalog fixtures', () => {
 
     if (!result.ok) throw new Error(JSON.stringify(result.diagnostics))
 
-    expect(result.catalog.repositories.length).toBeGreaterThanOrEqual(20)
-    expect(result.catalog.repositories.length).toBeLessThanOrEqual(50)
+    expect(result.catalog.repositories).toHaveLength(120)
+    expect(result.catalog.categories).toHaveLength(6)
+    expect(result.catalog.repositories.every(({ starred }) => starred)).toBe(true)
     expect(result.catalog.repositories.every(({ purpose }) => Boolean(purpose?.trim()))).toBe(true)
   })
 

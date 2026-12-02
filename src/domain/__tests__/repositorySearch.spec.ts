@@ -38,45 +38,33 @@ function repository(id: string, overrides: Partial<Repository> = {}): Repository
 
 describe('repository search', () => {
   it.each([
-    ['reactive user interfaces', 'vue'],
-    ['dev server', 'vite'],
-    ['browser navigation', 'vue-router'],
-    ['reusable components update with state', 'react'],
-    ['components compiled to javascript', 'svelte'],
-    ['interface changed state', 'solid'],
-    ['small browser ui', 'preact'],
-    ['remove unused exports', 'rollup'],
-    ['transform frontend code', 'esbuild'],
-    ['asset pipeline and code splitting', 'webpack'],
-    ['minimal bundler setup', 'parcel'],
-    ['catch type errors', 'typescript'],
-    ['unit and component tests', 'vitest'],
-    ['browser automation', 'playwright'],
-    ['static analysis conventions', 'eslint'],
-    ['consistent source code formatting', 'prettier'],
-    ['fast rust linting', 'oxc'],
-    ['find elements by labels and roles', 'dom-testing-library'],
-    ['canvas sprites and glyphs', 'pixijs'],
-    ['scales and custom visualizations', 'd3'],
-    ['connected nodes layout', 'vis-network'],
-    ['3d cameras geometry', 'three-js'],
-    ['infer typescript type', 'zod'],
-    ['check JSON messages schema', 'ajv'],
-    ['transform form values', 'yup'],
-    ['import only needed checks', 'valibot'],
+    ['frame latency memory allocations', 'tracy'],
+    ['serialize message schemas', 'protobuf'],
+    ['2d graphics text shapes', 'skia'],
+    ['embedded microcontroller browser', 'agave'],
+    ['agent github actions workflows', 'gh-aw'],
+    ['queryable graph codebase exploration', 'graphify'],
+    ['video humanoid retargeting', 'toyxyz-rgbmocap'],
+    ['simd x86 arm webassembly', 'fastsimd'],
+    ['voxel octree pathfinding', 'nav3d'],
+    ['frequently used maps toolbar', 'rkdcommonmaps'],
+    ['shader compilation pipeline warm up', 'pso-autopilot'],
+    ['terrain chunk streaming', 'voxellandunreal'],
+    ['custom recast navmeshes', 'customnavigationunreal'],
+    ['csv string table localization', 'locflowunreal'],
   ])('ranks a relevant repository in the top three for "%s"', (query, expected) => {
     expect(search(query).slice(0, 3)).toContain(expected)
   })
 
   it('prioritizes exact identifiers, owner/name, names, aliases and trusted GitHub URLs', () => {
-    expect(search(' vite ')[0]).toBe('vite')
-    expect(search('VUE-ROUTER')[0]).toBe('vue-router')
-    expect(search('vueJs/CORE')[0]).toBe('vue')
-    expect(search('router')[0]).toBe('vue-router')
-    expect(search('　Ｖｕｅ．ｊｓ　')[0]).toBe('vue')
-    expect(search(' https://GitHub.com/VUEJS/core/ ')).toEqual(['vue'])
-    expect(search('https://github.com/unrelated/core')).toEqual([])
-    expect(search('https://github.com/vuejs/core/issues')).not.toContain('vue')
+    expect(search(' tracy ')[0]).toBe('tracy')
+    expect(search('GH-AW')[0]).toBe('gh-aw')
+    expect(search('google/SKIA')[0]).toBe('skia')
+    expect(search('SKIA')[0]).toBe('skia')
+    expect(search('　Ｔｒａｃｙ Ｐｒｏｆｉｌｅｒ　')[0]).toBe('tracy')
+    expect(search(' https://GitHub.com/WOLFPLD/tracy/ ')).toEqual(['tracy'])
+    expect(search('https://github.com/unrelated/tracy')).toEqual([])
+    expect(search('https://github.com/wolfpld/tracy/issues')).not.toContain('tracy')
   })
 
   it('matches across fields and both kinds of category membership', () => {
@@ -99,11 +87,12 @@ describe('repository search', () => {
   })
 
   it('tolerates one substitution, transposition, insertion or deletion', () => {
-    expect(search('playwrigth')[0]).toBe('playwright')
-    expect(search('playwrxght')[0]).toBe('playwright')
-    expect(search('playwrights')[0]).toBe('playwright')
-    expect(search('playwrght')[0]).toBe('playwright')
-    expect(search('playwriqkt')).not.toContain('playwright')
+    const index = createRepositorySearch([repository('playwright')], [sampleCategory])
+    expect(index.search('playwrigth')[0]).toBe('playwright')
+    expect(index.search('playwrxght')[0]).toBe('playwright')
+    expect(index.search('playwrights')[0]).toBe('playwright')
+    expect(index.search('playwrght')[0]).toBe('playwright')
+    expect(index.search('playwriqkt')).not.toContain('playwright')
   })
 
   it('keeps C++ and C# distinct and accepts deliberate spelling aliases', () => {

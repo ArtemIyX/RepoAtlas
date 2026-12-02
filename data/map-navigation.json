@@ -4,8 +4,15 @@
     {
       "id": "web",
       "label": "Web",
-      "x": 455,
-      "y": 198,
+      "x": 695,
+      "y": 550,
+      "radius": 58
+    },
+    {
+      "id": "unreal",
+      "label": "Unreal Engine",
+      "x": 694,
+      "y": 1475,
       "radius": 58
     }
   ],
@@ -17,17 +24,27 @@
       },
       "to": {
         "kind": "region",
-        "id": "frameworks"
+        "id": "web-ui"
       }
     },
     {
       "from": {
         "kind": "router",
-        "id": "web"
+        "id": "unreal"
       },
       "to": {
         "kind": "region",
-        "id": "tooling"
+        "id": "featured-plugins-thirdparty"
+      }
+    },
+    {
+      "from": {
+        "kind": "router",
+        "id": "unreal"
+      },
+      "to": {
+        "kind": "region",
+        "id": "own-unreal-engine-plugins"
       }
     }
   ]
