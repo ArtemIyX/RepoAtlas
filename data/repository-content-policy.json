@@ -1,0 +1,183 @@
+{
+  "ajv-validator/ajv": {
+    "readme": {
+      "license": "MIT",
+      "paths": ["README.md"],
+      "notices": ["LICENSE"]
+    }
+  },
+  "d3/d3": {
+    "readme": {
+      "license": "ISC",
+      "paths": ["README.md"],
+      "notices": ["LICENSE"]
+    }
+  },
+  "eslint/eslint": {
+    "readme": {
+      "license": "MIT",
+      "paths": ["README.md"],
+      "notices": ["LICENSE"]
+    }
+  },
+  "evanw/esbuild": {
+    "readme": {
+      "license": "MIT",
+      "paths": ["README.md"],
+      "notices": ["LICENSE.md"]
+    }
+  },
+  "jquense/yup": {
+    "readme": {
+      "license": "MIT",
+      "paths": ["README.md"],
+      "notices": ["LICENSE.md"]
+    }
+  },
+  "microsoft/playwright": {
+    "readme": {
+      "license": "Apache-2.0",
+      "paths": ["README.md"],
+      "notices": ["LICENSE", "NOTICE"]
+    },
+    "cover": {
+      "mode": "reference",
+      "url": "https://repository-images.githubusercontent.com/221981891/8c5c6942-c91f-4df1-825f-4cf474056bd7",
+      "sha256": "2346853264fc60ac5124d31415dc1423db1c767084a2ffe6f12f5ab0e397db15",
+      "permission": "Source-hosted link preview published by the upstream repository at https://github.com/microsoft/playwright.",
+      "alt": "Playwright masks and project title on a dark background"
+    }
+  },
+  "microsoft/typescript": {
+    "readme": {
+      "license": "Apache-2.0",
+      "paths": ["README.md"],
+      "notices": ["LICENSE.txt", "NOTICE.txt"]
+    }
+  },
+  "mrdoob/three.js": {
+    "readme": {
+      "license": "MIT",
+      "paths": ["README.md"],
+      "notices": ["LICENSE"]
+    }
+  },
+  "oxc-project/oxc": {
+    "readme": {
+      "license": "MIT",
+      "paths": ["README.md"],
+      "notices": ["LICENSE"]
+    }
+  },
+  "parcel-bundler/parcel": {
+    "readme": {
+      "license": "MIT",
+      "paths": ["README.md"],
+      "notices": ["LICENSE"]
+    }
+  },
+  "pixijs/pixijs": {
+    "readme": {
+      "license": "MIT",
+      "paths": ["README.md"],
+      "notices": ["LICENSE"]
+    }
+  },
+  "preactjs/preact": {
+    "readme": {
+      "license": "MIT",
+      "paths": ["README.md"],
+      "notices": ["LICENSE"]
+    }
+  },
+  "prettier/prettier": {
+    "readme": {
+      "license": "MIT",
+      "paths": ["README.md"],
+      "notices": ["LICENSE"]
+    }
+  },
+  "react/react": {
+    "readme": {
+      "license": "MIT",
+      "paths": ["README.md"],
+      "notices": ["LICENSE"]
+    }
+  },
+  "solidjs/solid": {
+    "readme": {
+      "license": "MIT",
+      "paths": ["README.md"],
+      "notices": ["LICENSE"]
+    }
+  },
+  "sveltejs/svelte": {
+    "readme": {
+      "license": "MIT",
+      "paths": ["README.md"],
+      "notices": ["LICENSE.md"]
+    }
+  },
+  "testing-library/dom-testing-library": {
+    "readme": {
+      "license": "MIT",
+      "paths": ["README.md"],
+      "notices": ["LICENSE"]
+    }
+  },
+  "vitejs/vite": {
+    "readme": {
+      "license": "MIT",
+      "paths": ["README.md"],
+      "notices": ["LICENSE"]
+    }
+  },
+  "vitest-dev/vitest": {
+    "readme": {
+      "license": "MIT",
+      "paths": ["README.md"],
+      "notices": ["LICENSE"]
+    }
+  },
+  "vuejs/core": {
+    "readme": {
+      "license": "MIT",
+      "paths": ["README.md"],
+      "notices": ["LICENSE"]
+    }
+  },
+  "vuejs/router": {
+    "readme": {
+      "license": "MIT",
+      "paths": ["README.md"],
+      "notices": ["LICENSE"]
+    }
+  },
+  "webpack/webpack": {
+    "readme": {
+      "license": "MIT",
+      "paths": ["README.md"],
+      "notices": ["LICENSE"]
+    }
+  },
+  "wolfpld/tracy": {
+    "readme": {
+      "license": "BSD-3-Clause",
+      "paths": ["README.md"],
+      "notices": ["LICENSE"],
+      "pinned": {
+        "commit": "9b36c7efb549c5c513debf71e587fd494cd2ff42",
+        "path": "README.md",
+        "licensePath": "LICENSE",
+        "licenseSha256": "27ab6b51e57f7e263a6e953d9c8984cd26e69d2f7606bde81e4b3048acf30732"
+      }
+    },
+    "cover": {
+      "mode": "reference",
+      "url": "https://repository-images.githubusercontent.com/248058818/dbb4d679-aa73-4b7d-bdcd-0f9350eef2a6",
+      "sha256": "f498aa18fe2847b5bad18876271eea7b4031005d580344c0a54c758fa1b21ce7",
+      "permission": "Source-hosted link preview published by the upstream repository at https://github.com/wolfpld/tracy.",
+      "alt": "Tracy Profiler social preview"
+    }
+  }
+}

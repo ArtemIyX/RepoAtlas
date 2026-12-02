@@ -1,6 +1,11 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import {
+  assertMapNavigation,
+  mapNavigationFile,
+  mapNavigationSchema,
+} from '../src/domain/mapNavigation.ts'
 import { catalogFiles, validateCatalog } from '../src/domain/validateCatalog.ts'
 import type { CatalogDiagnostic, CatalogInput } from '../src/domain/validateCatalog.ts'
 
@@ -32,6 +37,25 @@ export function readCatalog(directory: string) {
   }
 
   return validateCatalog(input, diagnostics)
+}
+
+export function readMapNavigation(directory: string, regionIds: ReadonlySet<string>) {
+  const path = join(directory, mapNavigationFile)
+  let source: string
+  try {
+    source = readFileSync(path, 'utf8')
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return undefined
+    throw new Error(`${path}: Could not read map navigation`)
+  }
+
+  try {
+    const navigation = mapNavigationSchema.parse(JSON.parse(source))
+    assertMapNavigation(navigation, regionIds)
+    return navigation
+  } catch (error) {
+    throw new Error(`${path}: ${error instanceof Error ? error.message : String(error)}`)
+  }
 }
 
 export function formatCatalogDiagnostic(directory: string, diagnostic: CatalogDiagnostic): string {

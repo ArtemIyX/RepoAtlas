@@ -1,0 +1,42 @@
+.atlas-router-controls {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.atlas-router-control {
+  position: absolute;
+  inline-size: var(--router-diameter, 36px);
+  block-size: var(--router-diameter, 36px);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #e0c2ae;
+  font:
+    600 clamp(0.65rem, 0.8vw, 0.85rem) / 1.15 'Space Mono',
+    Consolas,
+    monospace;
+  text-shadow:
+    0 1px 5px #050611,
+    0 1px 3px #050611;
+  transform: translate(-50%, -50%);
+}
+
+.atlas-router-control span {
+  position: absolute;
+  inset-block-start: calc(50% + var(--router-label-offset, 18px));
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+.atlas-router-control[aria-pressed='true'] {
+  color: #ffe2bf;
+}
+
+.atlas-router-control:focus-visible {
+  outline: 2px solid #ffc28f;
+  outline-offset: 3px;
+}

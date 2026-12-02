@@ -12,6 +12,7 @@ import type { NormalizedCatalog } from '../domain/validateCatalog.ts'
 import type { AtlasConfig, Relationship } from '../domain/types.ts'
 import { findOverlappingCircles, LAYOUT_PRECISION } from './geometry.ts'
 import { assertAtlasLayout, type AtlasLayout } from './layoutSchema.ts'
+import { regionStarClearance } from './regionStarGeometry.ts'
 
 const GLYPH_RADIUS = 12
 const MIN_WORLD_SIZE = 120
@@ -88,18 +89,23 @@ function solveCluster(
 ): LocalCluster {
   const spacing = Math.max(settings.nodeSpacing, 2 * GLYPH_RADIUS + 1)
   const padding = Math.max(16, Math.min(spacing * 0.4, 70))
+  const clearance = settings.algorithmVersion >= 2 ? regionStarClearance(ids.length) : 0
   const [first] = ids
   if (first === undefined) throw new Error(`Cannot solve empty cluster "${categoryId}"`)
   if (ids.length === 1) {
+    const x = clearance ? clearance + GLYPH_RADIUS + 0.01 : 0
     return {
       categoryId,
-      radius: round(GLYPH_RADIUS + padding + 0.001),
-      nodes: [roundedNode(first, 0, 0)],
+      radius: round(x + GLYPH_RADIUS + padding + 0.001),
+      nodes: [roundedNode(first, x, 0)],
     }
   }
 
   const nodes: SimNode[] = ids.map((id, index) => {
-    const radius = spacing * 0.55 * Math.sqrt(index)
+    const radius = Math.max(
+      clearance ? clearance + GLYPH_RADIUS : 0,
+      spacing * 0.55 * Math.sqrt(index),
+    )
     const angle = index * GOLDEN_ANGLE
     return { id, x: Math.cos(angle) * radius, y: Math.sin(angle) * radius }
   })
@@ -109,11 +115,17 @@ function solveCluster(
     target,
     weight: weight ?? 0.5,
   }))
-  const simulation = forceSimulation(nodes)
+  const centralObstacle: SimNode = { id: '_region-center', x: 0, y: 0, fx: 0, fy: 0 }
+  const simulation = forceSimulation(clearance ? [...nodes, centralObstacle] : nodes)
     .stop()
     .randomSource(randomSource(settings.seed, categoryId))
     .force('charge', forceManyBody().strength(-spacing * spacing * 0.035))
-    .force('collision', forceCollide(Math.max(GLYPH_RADIUS + 0.01, spacing * 0.38)).iterations(2))
+    .force(
+      'collision',
+      forceCollide<SimNode>((node) =>
+        node === centralObstacle ? clearance : Math.max(GLYPH_RADIUS + 0.01, spacing * 0.38),
+      ).iterations(2),
+    )
     .force('x', forceX(0).strength(0.055))
     .force('y', forceY(0).strength(0.055))
     .force(
@@ -130,12 +142,22 @@ function solveCluster(
   let rounded: LayoutNode[] | undefined
   for (const factor of [1, 1.12, 1.3, 1.6]) {
     const candidate = nodes.map(({ id, x, y }) => roundedNode(id, x * factor, y * factor))
-    if (!findOverlappingCircles(candidate)) {
+    const clearsCenter =
+      !clearance || candidate.every(({ x, y, radius }) => Math.hypot(x, y) - radius >= clearance)
+    if (clearsCenter && !findOverlappingCircles(candidate)) {
       rounded = candidate
       break
     }
   }
-  const positioned = rounded ?? lattice(ids, spacing)
+  let positioned = rounded ?? lattice(ids, spacing)
+  if (!rounded && clearance) {
+    const leftEdge = positioned.reduce(
+      (left, { x, radius }) => Math.min(left, x - radius),
+      Infinity,
+    )
+    const shift = Math.max(0, clearance - leftEdge + 0.01)
+    positioned = positioned.map(({ id, x, y }) => roundedNode(id, x + shift, y))
+  }
   const extent = positioned.reduce(
     (largest, node) => Math.max(largest, Math.hypot(node.x, node.y) + node.radius),
     0,

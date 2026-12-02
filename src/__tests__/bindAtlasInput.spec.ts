@@ -13,7 +13,8 @@ function setup() {
   })
   const selectNode = vi.fn<(node: Node) => void>()
   const contextAction = vi.fn<(node: Node) => void>()
-  const dispose = bindAtlasInput(canvas, { hitNode, selectNode, contextAction })
+  const activateEmptySpace = vi.fn<() => void>()
+  const dispose = bindAtlasInput(canvas, { hitNode, selectNode, activateEmptySpace, contextAction })
   cleanup.push(() => {
     dispose()
     canvas.remove()
@@ -34,7 +35,7 @@ function setup() {
     )
   }
 
-  return { canvas, selectNode, contextAction, dispose, pointer }
+  return { canvas, selectNode, activateEmptySpace, contextAction, dispose, pointer }
 }
 
 const cleanup: Array<() => void> = []
@@ -49,6 +50,64 @@ describe('atlas map gestures', () => {
     pointer('pointerup', { pointerType })
     pointer('pointerup', { pointerType })
     expect(selectNode).toHaveBeenCalledExactlyOnceWith(node)
+  })
+
+  it.each([50, 70])(
+    'blocks the click retargeted after a qualifying touch at x=%s only',
+    (clientX) => {
+      const { pointer } = setup()
+      const control = document.createElement('button')
+      const onClick = vi.fn<() => void>()
+      control.addEventListener('click', onClick)
+      document.body.append(control)
+      cleanup.push(() => control.remove())
+      const tap = { clientX, pointerType: 'touch' }
+      const click = (detail = 1) =>
+        control.dispatchEvent(
+          new MouseEvent('click', {
+            detail,
+            clientX,
+            clientY: 60,
+            bubbles: true,
+            cancelable: true,
+          }),
+        )
+
+      pointer('pointerdown', tap)
+      pointer('pointerup', tap)
+      expect(click(0)).toBe(true)
+      expect(click()).toBe(false)
+      expect(onClick).toHaveBeenCalledOnce()
+      expect(click()).toBe(true)
+
+      pointer('pointerdown', tap)
+      pointer('pointerup', tap)
+      pointer('pointerdown', tap, control)
+      pointer('pointerup', tap, control)
+      expect(click()).toBe(true)
+      expect(onClick).toHaveBeenCalledTimes(3)
+    },
+  )
+
+  it.each(['mouse', 'touch'])('activates only a true empty %s click', (pointerType) => {
+    const { pointer, activateEmptySpace, selectNode } = setup()
+    const empty = { clientX: 70, pointerType }
+    pointer('pointerdown', empty)
+    pointer('pointermove', { ...empty, clientX: 70 + dragThreshold })
+    pointer('pointerup', empty)
+    pointer('pointerdown', empty)
+    pointer('pointerup', empty, document.body)
+    pointer('pointerdown', empty, document.body)
+    pointer('pointerup', empty)
+    pointer('pointerdown', empty)
+    pointer('pointerdown', { ...empty, pointerId: 2, isPrimary: false })
+    pointer('pointerup', { ...empty, pointerId: 2, isPrimary: false })
+    pointer('pointerup', empty)
+    expect(activateEmptySpace).not.toHaveBeenCalled()
+    pointer('pointerdown', empty)
+    pointer('pointerup', empty)
+    expect(activateEmptySpace).toHaveBeenCalledOnce()
+    expect(selectNode).not.toHaveBeenCalled()
   })
 
   it('cancels a drag even if it returns to the starting point', () => {

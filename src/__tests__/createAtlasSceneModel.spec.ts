@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createAtlasSceneModel } from '../atlas/createAtlasSceneModel'
+import type { Repository } from '../domain/types'
 
 const layoutConfig = {
   algorithmVersion: 1,
@@ -17,7 +18,7 @@ const metadata = {
   featured: false,
   archived: false,
 }
-const vue = {
+const vue: Repository = {
   ...metadata,
   id: 'vue',
   owner: 'vuejs',
@@ -27,7 +28,7 @@ const vue = {
   starred: true,
   primaryCategoryId: 'frameworks',
 }
-const vite = {
+const vite: Repository = {
   ...metadata,
   id: 'vite',
   owner: 'vitejs',
@@ -107,8 +108,39 @@ describe('generated atlas scene adapter', () => {
   it('renders only one line for a pair while the catalog retains distinct relations', () => {
     const { scene, catalog } = createAtlasSceneModel(fixture())
 
-    expect(scene.edges).toEqual([{ source: 'vite', target: 'vue' }])
+    expect(scene.edges).toEqual([{ source: 'vite', target: 'vue', direction: 'undirected' }])
     expect(catalog.getRelationships('vue')).toHaveLength(2)
+  })
+
+  it('uses cluster bounds and includes only physically placed primary members', () => {
+    const input = fixture()
+    input.repositories = [{ ...vue, secondaryCategoryIds: ['tooling'], archived: true }, vite]
+
+    const { scene, catalog } = createAtlasSceneModel(input)
+
+    expect(scene.regions.map(({ id, bounds, memberIds }) => ({ id, bounds, memberIds }))).toEqual([
+      { id: 'frameworks', bounds: input.layout.clusters[0]?.bounds, memberIds: ['vue'] },
+      { id: 'tooling', bounds: input.layout.clusters[1]?.bounds, memberIds: ['vite'] },
+    ])
+    expect(catalog.getCategoryMembers('tooling').map(({ id }) => id)).toEqual(['vue', 'vite'])
+  })
+
+  it('keeps the first pair orientation while resolving actual authored directions', () => {
+    const input = fixture()
+    const forward = { id: 'builds-with', source: 'vite', target: 'vue', type: 'depends-on' }
+    const reverse = { id: 'uses', source: 'vue', target: 'vite', type: 'depends-on' }
+
+    expect(createAtlasSceneModel({ ...input, relationships: [forward] }).scene.edges).toEqual([
+      { source: 'vite', target: 'vue', direction: 'forward' },
+    ])
+    expect(
+      createAtlasSceneModel({ ...input, relationships: [...input.relationships, reverse] }).scene
+        .edges,
+    ).toEqual([{ source: 'vite', target: 'vue', direction: 'reverse' }])
+    expect(
+      createAtlasSceneModel({ ...input, relationships: [forward, reverse, ...input.relationships] })
+        .scene.edges,
+    ).toEqual([{ source: 'vite', target: 'vue', direction: 'both' }])
   })
 
   it('rejects an incomplete layout and unsafe repository destinations', () => {

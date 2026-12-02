@@ -27,7 +27,11 @@ function compareId(left: string, right: string) {
   return left < right ? -1 : Number(left > right)
 }
 
-function fieldTokens(repository: CatalogRepository, categoryNames: ReadonlyMap<string, string>) {
+function fieldTokens(
+  repository: CatalogRepository,
+  categoryNames: ReadonlyMap<string, string>,
+  upstreamTopics: readonly string[],
+) {
   const tokens = new Map<string, number>()
 
   function add(value: string | undefined, weight: number) {
@@ -41,6 +45,7 @@ function fieldTokens(repository: CatalogRepository, categoryNames: ReadonlyMap<s
   add(repository.name, 30)
   for (const alias of repository.aliases) add(alias, 20)
   for (const tag of repository.tags) add(tag, 18)
+  for (const topic of upstreamTopics) add(topic, 18)
   add(repository.purpose, 15)
   add(repository.language, 12)
   add(categoryNames.get(repository.primaryCategoryId), 7)
@@ -80,6 +85,7 @@ function compareScore(left: SearchScore, right: SearchScore) {
 export function createRepositorySearch(
   repositories: readonly CatalogRepository[],
   categories: readonly Readonly<Category>[],
+  topicsForRepository: (id: string) => readonly string[] | undefined = () => undefined,
 ) {
   const categoryNames = new Map(categories.map(({ id, name }) => [id, name]))
   const ids = Object.freeze(repositories.map(({ id }) => id).sort(compareId))
@@ -103,7 +109,11 @@ export function createRepositorySearch(
     addExact(name, id, 2)
     for (const alias of aliases) addExact(alias, id, 2)
 
-    for (const [token, weight] of fieldTokens(repository, categoryNames)) {
+    for (const [token, weight] of fieldTokens(
+      repository,
+      categoryNames,
+      topicsForRepository(id) ?? [],
+    )) {
       const byId = postings.get(token) ?? new Map<string, number>()
       byId.set(id, weight)
       postings.set(token, byId)

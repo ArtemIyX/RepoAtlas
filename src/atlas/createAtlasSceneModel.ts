@@ -1,5 +1,7 @@
 import { createCatalog, type Catalog, type CatalogRepository } from '../domain/catalog'
 import { parseGeneratedAtlas } from '../domain/generatedAtlas'
+import { extendMapBounds, type MapNavigation } from '../domain/mapNavigation'
+import { isSymmetricRelationship } from '../domain/relationships'
 import type { Category, RepositoryOrigin } from '../domain/types'
 import type { Bounds } from '../layout/layoutSchema'
 
@@ -14,19 +16,29 @@ export interface AtlasSceneNode {
   starred: boolean
 }
 
-interface AtlasSceneRegion {
+export interface AtlasSceneRegion {
+  id: string
   label: string
   x: number
   y: number
   radius: number
   color: number
+  bounds: Bounds
+  memberIds: readonly string[]
+}
+
+export interface AtlasSceneEdge {
+  source: string
+  target: string
+  direction: 'forward' | 'reverse' | 'both' | 'undirected'
 }
 
 export interface AtlasSceneData {
   bounds: Bounds
   nodes: readonly AtlasSceneNode[]
   regions: readonly AtlasSceneRegion[]
-  edges: readonly { source: string; target: string }[]
+  edges: readonly AtlasSceneEdge[]
+  navigation?: MapNavigation
 }
 
 interface AtlasSceneModel {
@@ -63,27 +75,43 @@ export function createAtlasSceneModel(raw: unknown): AtlasSceneModel {
     const category = catalog.getCategory(cluster.categoryId)
     if (!category) throw new Error('Unresolved atlas category: ' + cluster.categoryId)
     return {
+      id: cluster.categoryId,
       ...cluster.center,
       radius: cluster.radius,
       label: category.name,
       color: parseInt(category.color.slice(1), 16),
+      bounds: cluster.bounds,
+      memberIds: catalog.getPrimaryCategoryMembers(cluster.categoryId).map(({ id }) => id),
     }
   })
-  const seen = new Set<string>()
-  const edges: { source: string; target: string }[] = []
-  for (const { source, target } of atlas.relationships) {
+  const edgesByPair = new Map<string, AtlasSceneEdge>()
+  for (const { source, target, type } of atlas.relationships) {
     // IDs cannot contain a colon. Keep every relation in the catalog and draw one line per pair.
     const key = source < target ? `${source}:${target}` : `${target}:${source}`
-    if (seen.has(key)) continue
-    seen.add(key)
-    edges.push({ source, target })
+    let edge = edgesByPair.get(key)
+    if (!edge) {
+      edge = { source, target, direction: 'undirected' }
+      edgesByPair.set(key, edge)
+    }
+    if (isSymmetricRelationship(type)) continue
+
+    const direction = edge.source === source ? 'forward' : 'reverse'
+    if (edge.direction === 'undirected') edge.direction = direction
+    else if (edge.direction !== direction) edge.direction = 'both'
   }
+  const edges = [...edgesByPair.values()]
 
   return {
     title: atlas.config.title,
     catalog,
     repositories: Object.freeze(repositories),
     categories: Object.freeze(categories),
-    scene: { bounds: atlas.layout.bounds, nodes, regions, edges },
+    scene: {
+      bounds: extendMapBounds(atlas.layout.bounds, atlas.navigation?.routers ?? []),
+      nodes,
+      regions,
+      edges,
+      navigation: atlas.navigation,
+    },
   }
 }

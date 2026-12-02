@@ -14,6 +14,7 @@ import { basename, dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { parseGeneratedAtlas } from '../src/domain/generatedAtlas.ts'
+import { mapNavigationFile } from '../src/domain/mapNavigation.ts'
 import { catalogFiles } from '../src/domain/validateCatalog.ts'
 import { createAtlasLayout } from '../src/layout/createAtlasLayout.ts'
 import {
@@ -23,7 +24,12 @@ import {
   describeLayoutRefresh,
   layoutFingerprint,
 } from './atlas-baseline.ts'
-import { defaultCatalogDirectory, formatCatalogDiagnostic, readCatalog } from './catalog-files.ts'
+import {
+  defaultCatalogDirectory,
+  formatCatalogDiagnostic,
+  readCatalog,
+  readMapNavigation,
+} from './catalog-files.ts'
 
 const defaultBaseline = fileURLToPath(new URL('../layout/baseline.json', import.meta.url))
 const defaultOutput = fileURLToPath(new URL('../src/generated/atlas.json', import.meta.url))
@@ -68,7 +74,9 @@ function destinationKey(path: string): string {
 }
 
 function ensureDistinctPaths(dataDirectory: string, baselinePath: string, outputPath: string) {
-  const inputNames = new Set(catalogFiles.map((name) => destinationKey(join(dataDirectory, name))))
+  const inputNames = new Set(
+    [...catalogFiles, mapNavigationFile].map((name) => destinationKey(join(dataDirectory, name))),
+  )
   const baseline = destinationKey(baselinePath)
   const output = destinationKey(outputPath)
   if (baseline === output || inputNames.has(baseline) || inputNames.has(output)) {
@@ -186,12 +194,17 @@ function main(): number {
 
   const layout = refresh ? createAtlasLayout(catalog) : previous?.layout
   if (!layout) throw new Error('Expected a layout for the validated catalog')
+  const navigation = readMapNavigation(
+    dataDirectory,
+    new Set(layout.clusters.map(({ categoryId }) => categoryId)),
+  )
   const bundle = parseGeneratedAtlas({
     schemaVersion: 1,
     catalogHash: catalogFingerprint(catalog),
     layoutAlgorithmVersion,
     ...catalog,
     layout,
+    ...(navigation && { navigation }),
   })
   if (refresh) {
     const baseline = baselineSchema.parse({

@@ -38,5 +38,8 @@ __screenshots__/
 # Vite
 *.timestamp-*-*.mjs
 
-# Generated atlas bundle
+# Generated atlas and repository content
 /src/generated/
+/.cache/repository-content.json
+/.cache/.repository-content.json.*.tmp
+/public/repository-content/

@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "routers": [
+    {
+      "id": "web",
+      "label": "Web",
+      "x": 455,
+      "y": 198,
+      "radius": 58
+    }
+  ],
+  "routes": [
+    {
+      "from": {
+        "kind": "router",
+        "id": "web"
+      },
+      "to": {
+        "kind": "region",
+        "id": "frameworks"
+      }
+    },
+    {
+      "from": {
+        "kind": "router",
+        "id": "web"
+      },
+      "to": {
+        "kind": "region",
+        "id": "tooling"
+      }
+    }
+  ]
+}

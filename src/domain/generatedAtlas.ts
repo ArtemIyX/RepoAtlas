@@ -6,6 +6,7 @@ import {
   relationshipsSchema,
   repositoriesSchema,
 } from './schema.ts'
+import { assertMapNavigation, assertRouterPlacement, mapNavigationSchema } from './mapNavigation.ts'
 import { validateCatalog } from './validateCatalog.ts'
 
 const sha256Schema = z.string().regex(/^[0-9a-f]{64}$/)
@@ -19,6 +20,7 @@ export const generatedAtlasSchema = z.strictObject({
   repositories: repositoriesSchema,
   relationships: relationshipsSchema,
   layout: layoutSchema,
+  navigation: mapNavigationSchema.optional(),
 })
 
 export type GeneratedAtlas = z.infer<typeof generatedAtlasSchema>
@@ -43,5 +45,12 @@ export function parseGeneratedAtlas(raw: unknown): GeneratedAtlas {
     throw new Error('Generated layout algorithm version does not match the catalog configuration')
   }
   assertAtlasLayout(result.catalog, bundle.layout)
+  if (bundle.navigation) {
+    assertMapNavigation(
+      bundle.navigation,
+      new Set(bundle.layout.clusters.map(({ categoryId }) => categoryId)),
+    )
+    assertRouterPlacement(bundle.navigation, bundle.layout)
+  }
   return { ...bundle, ...result.catalog }
 }

@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { getAtlasFraming } from '../atlas/atlasCamera'
+import {
+  getAtlasCategoryFraming,
+  getAtlasFraming,
+  isAtlasOverviewScale,
+} from '../atlas/atlasCamera'
 
 describe('atlas viewport fit', () => {
   it('centers signed, offset bounds and leaves screen padding', () => {
@@ -21,6 +25,20 @@ describe('atlas viewport fit', () => {
     expect(fit.minScale).toBeGreaterThan(0)
     expect(fit.worldWidth * fit.fitScale).toBeLessThan(320)
     expect(fit.worldHeight * fit.fitScale).toBeLessThan(480)
+  })
+
+  it('fits a category inside a narrow viewport and honors the atlas zoom limits', () => {
+    const overview = getAtlasFraming({ minX: -600, maxX: 600, minY: -400, maxY: 400 }, 390, 844)
+    const category = { minX: -400, maxX: -240, minY: 120, maxY: 300 }
+    const fit = getAtlasCategoryFraming(category, 390, 844, overview)
+
+    expect(fit.center).toEqual({ x: -320, y: 210 })
+    expect(160 * fit.scale).toBeLessThan(390)
+    expect(180 * fit.scale).toBeLessThan(844)
+    expect(fit.scale).toBeGreaterThan(overview.fitScale)
+    expect(fit.scale).toBeLessThanOrEqual(overview.maxScale)
+    expect(isAtlasOverviewScale(overview.fitScale, overview.fitScale)).toBe(true)
+    expect(isAtlasOverviewScale(fit.scale, overview.fitScale)).toBe(false)
   })
 
   it('bounds the initial magnification of empty and singleton maps', () => {
