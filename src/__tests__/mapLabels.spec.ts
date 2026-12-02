@@ -49,26 +49,28 @@ describe('map label policy', () => {
     expect(selectLabelRegion(regions, { x: 0, y: 0 }, 1.1, undefined, 'b')).toBe('b')
   })
 
-  it('uses alternate and previous anchors and honors HUD, stars, and viewport edges', () => {
+  it('centers labels above their stars and skips blocked or clipped positions', () => {
     const main = star('target', 105)
     const config = {
       width: 400,
       height: 190,
       stars: [main, star('adjacent', 135)],
       candidates: [main],
-      obstacles: [{ x: 76, y: 74, width: 18, height: 12 }],
-      previous: [],
+      obstacles: [],
       activeIds: new Set<string>(),
       measure: () => 55,
     }
-    const placed = placeMapLabels(config)
-    expect(placed[0]?.anchor).toBe('below')
-    expect(
-      placeMapLabels({ ...config, stars: [main], obstacles: [], previous: placed })[0]?.anchor,
-    ).toBe('below')
-    expect(
-      placeMapLabels({ ...config, candidates: [star('edge', 390)], obstacles: [] })[0]?.anchor,
-    ).toBe('left')
+    const [label] = placeMapLabels(config)
+    expect(label).toMatchObject({ id: main.id, x: 75.5, y: 49, width: 59, height: 19 })
+    const hud = { x: 90, y: 52, width: 18, height: 12 }
+    expect(placeMapLabels({ ...config, obstacles: [hud] })).toEqual([])
+    const shortObstacle = { x: 90, y: 64, width: 18, height: 6 }
+    expect(placeMapLabels({ ...config, obstacles: [shortObstacle] })[0]).toMatchObject({
+      x: 75.5,
+      y: 42,
+    })
+    expect(placeMapLabels({ ...config, stars: [main, star('above', 105, 56)] })).toEqual([])
+    expect(placeMapLabels({ ...config, candidates: [star('edge', 390)] })).toEqual([])
   })
 
   it('deduplicates labels and applies the compact and desktop budgets', () => {
@@ -81,7 +83,6 @@ describe('map label policy', () => {
       stars: candidates,
       candidates: [...candidates.slice(0, 1), ...candidates],
       obstacles: [],
-      previous: [],
       activeIds: new Set<string>(),
       measure: () => 24,
     }

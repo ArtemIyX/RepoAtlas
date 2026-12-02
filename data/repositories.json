@@ -1912,7 +1912,7 @@
     "url": "https://github.com/ArtemIyX/CustomNavigationUnreal",
     "description": "Builds Recast navigation meshes asynchronously from custom geometry.",
     "purpose": "Generate Recast navigation meshes from custom geometry asynchronously.",
-    "aliases": [],
+    "aliases": ["Recast navmeshes"],
     "tags": ["AI and navigation"],
     "primaryCategoryId": "own-unreal-engine-plugins",
     "secondaryCategoryIds": [],

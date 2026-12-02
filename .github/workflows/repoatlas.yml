@@ -9,6 +9,10 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash
+
 concurrency:
   group: repoatlas-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -28,9 +32,39 @@ jobs:
           node-version: current
           cache: npm
 
-      - run: npm ci
-      - run: npm run validate:data
-      - run: npm run test:unit -- --run
+      - name: Install dependencies and validate the catalog
+        run: |
+          logs="$RUNNER_TEMP/repoatlas-verify-logs"
+          mkdir -p "$logs"
+          npm ci 2>&1 | tee "$logs/install.log"
+          npm run validate:data 2>&1 | tee "$logs/catalog.log"
+
+      - name: Run unit tests
+        run: |
+          logs="$RUNNER_TEMP/repoatlas-verify-logs"
+          GITHUB_STEP_SUMMARY= npm run test:unit -- --run \
+            --reporter=default --reporter=github-actions --reporter=json \
+            --outputFile.json="$logs/tests.json" 2>&1 | tee "$logs/tests.log"
+
+      - name: Publish failed tests in the job summary
+        if: failure()
+        run: |
+          logs="$RUNNER_TEMP/repoatlas-verify-logs"
+          mkdir -p "$logs"
+          report="$logs/failed-tests.md"
+          if [[ ! -s "$logs/tests.json" ]] ||
+            ! node scripts/report-ci-test-failures.mjs "$logs/tests.json" > "$report"; then
+            printf '## Verification failed\n\nVitest did not write a report. See the failed step and the available workflow logs.\n' > "$report"
+          fi
+          cat "$report" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload verification logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: verify-failure-logs
+          path: ${{ runner.temp }}/repoatlas-verify-logs/
+          retention-days: 7
 
   build:
     name: Build and verify static output
@@ -50,7 +84,11 @@ jobs:
           node-version: current
           cache: npm
 
-      - run: npm ci
+      - name: Install dependencies
+        run: |
+          logs="$RUNNER_TEMP/repoatlas-build-logs"
+          mkdir -p "$logs"
+          npm ci 2>&1 | tee "$logs/install.log"
 
       - name: Configure GitHub Pages
         if: github.event_name == 'push'
@@ -69,10 +107,9 @@ jobs:
         if: github.event_name == 'push'
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: npm run refresh:repositories
+        run: npm run refresh:repositories 2>&1 | tee "$RUNNER_TEMP/repoatlas-build-logs/refresh.log"
 
       - name: Build with the Pages base path and check the entry point
-        shell: bash
         env:
           PAGES_BASE_PATH: ${{ steps.pages.outputs.base_path }}
           REPOSITORY_NAME: ${{ github.event.repository.name }}
@@ -81,16 +118,35 @@ jobs:
             PAGES_BASE_PATH="/$REPOSITORY_NAME"
           fi
           base="${PAGES_BASE_PATH%/}/"
-          npm run build -- --base "$base"
-          test -s dist/index.html
-          grep -Fq "src=\"${base}assets/" dist/index.html
-          test -n "$(find dist/assets -type f -name '*.js' -size +0c -print -quit)"
+          logs="$RUNNER_TEMP/repoatlas-build-logs"
+          npm run build -- --base "$base" 2>&1 | tee "$logs/build.log"
+          (
+            set -x
+            test -s dist/index.html &&
+              grep -Fq "src=\"${base}assets/" dist/index.html &&
+              test -n "$(find dist/assets -type f -name '*.js' -size +0c -print -quit)"
+          ) 2>&1 | tee "$logs/static-checks.log"
 
       - name: Upload GitHub Pages artifact
         if: github.event_name == 'push'
         uses: actions/upload-pages-artifact@v5
         with:
           path: dist
+
+      - name: Record build failure
+        if: failure()
+        run: |
+          logs="$RUNNER_TEMP/repoatlas-build-logs"
+          mkdir -p "$logs"
+          printf 'Build failed. See the failed step for action logs.\n' > "$logs/status.log"
+
+      - name: Upload build logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: build-failure-logs
+          path: ${{ runner.temp }}/repoatlas-build-logs/
+          retention-days: 7
 
   deploy:
     name: Deploy to GitHub Pages
@@ -108,3 +164,20 @@ jobs:
       - name: Publish site
         id: deployment
         uses: actions/deploy-pages@v5
+
+      - name: Record deployment failure
+        if: failure()
+        env:
+          DEPLOYMENT_OUTCOME: ${{ steps.deployment.outcome }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          printf 'Pages deployment outcome: %s\nSee the Publish site step for the action log: %s\n' \
+            "$DEPLOYMENT_OUTCOME" "$RUN_URL" > "$RUNNER_TEMP/repoatlas-deploy-status.log"
+
+      - name: Upload deployment diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: deploy-failure-diagnostics
+          path: ${{ runner.temp }}/repoatlas-deploy-status.log
+          retention-days: 7

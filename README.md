@@ -1,116 +1,186 @@
-# RepoAtlas
+<h1 align="center">RepoAtlas</h1>
 
-RepoAtlas is a visual catalog of GitHub repositories. Search the curated local catalog, filter the results, and locate repositories on the map.
+<p align="center">Explore a curated collection of GitHub repositories as a map of stars.</p>
 
-## Recommended IDE Setup
+<p align="center">
+  <img src="https://img.shields.io/badge/Node.js-%E2%89%A522.18%20or%20%E2%89%A524.12-339933?logo=nodedotjs&amp;logoColor=white" alt="Node.js 22.18+ on the 22 line or 24.12+">
+  <img src="https://img.shields.io/badge/Vue-3-42b883?logo=vuedotjs&amp;logoColor=white" alt="Vue 3">
+  <img src="https://img.shields.io/badge/TypeScript-typed-3178c6?logo=typescript&amp;logoColor=white" alt="TypeScript">
+  <img src="https://img.shields.io/badge/Vite-build-646cff?logo=vite&amp;logoColor=white" alt="Vite build">
+  <img src="https://img.shields.io/badge/PixiJS-8-e72264" alt="PixiJS 8">
+</p>
 
-[VS Code](https://code.visualstudio.com/) + [Vue (Official)](https://marketplace.visualstudio.com/items?itemName=Vue.volar) (and disable Vetur).
+<p align="center">
+  <a href="#continuous-integration-and-github-pages"><img src="https://img.shields.io/badge/GitHub%20Actions-CI%20%2B%20Pages-2088ff?logo=githubactions&amp;logoColor=white" alt="GitHub Actions CI and Pages"></a>
+  <a href="#fetch-github-content"><img src="https://img.shields.io/badge/GitHub%20READMEs-built%20offline%20from%20cache-181717?logo=github&amp;logoColor=white" alt="GitHub README snapshots"></a>
+  <a href="#license"><img src="https://img.shields.io/badge/License-MIT-2ea44f" alt="MIT license"></a>
+</p>
 
-## Recommended Browser Setup
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#explore-the-map">Explore</a> ·
+  <a href="#customize-a-fork">Customize a fork</a> ·
+  <a href="#continuous-integration-and-github-pages">Deploy</a> ·
+  <a href="#command-reference">Commands</a>
+</p>
 
-- Chromium-based browsers (Chrome, Edge, Brave, etc.):
-  - [Vue.js devtools](https://chromewebstore.google.com/detail/vuejs-devtools/nhdogjmejiglipccpnnnanhbledajbpd)
-  - [Turn on Custom Object Formatter in Chrome DevTools](http://bit.ly/object-formatters)
-- Firefox:
-  - [Vue.js devtools](https://addons.mozilla.org/en-US/firefox/addon/vue-js-devtools/)
-  - [Turn on Custom Object Formatter in Firefox DevTools](https://fxdx.dev/firefox-devtools-custom-object-formatters/)
+<p align="center">
+  <img src="docs/images/Header.webp" alt="RepoAtlas star map with the Nav3D repository profile open and Web and Unreal Engine routers visible" width="1000">
+</p>
 
-## Type Support for `.vue` Imports in TS
+## Quick start
 
-TypeScript cannot handle type information for `.vue` imports by default, so we replace the `tsc` CLI with `vue-tsc` for type checking. In editors, we need [Volar](https://marketplace.visualstudio.com/items?itemName=Vue.volar) to make the TypeScript language service aware of `.vue` types.
-
-## Customize configuration
-
-See [Vite Configuration Reference](https://vite.dev/config/).
-
-## Project Setup
+Install Node.js `^22.18.0 || >=24.12.0` and npm. GitHub Actions uses the latest stable Node.js release. Clone the repository or your fork, then run these commands from its root.
 
 ```sh
 npm ci
-```
-
-### Compile and Hot-Reload for Development
-
-```sh
 npm run dev
 ```
 
-### Use the map
+Open the URL Vite prints. On Windows, use `npm.cmd` in place of `npm` if PowerShell blocks the npm script shim. The dev server prepares the catalog and uses any repository snapshot already in the workspace. A GitHub token is optional for local development.
 
-RepoAtlas opens on a full-screen graph. Hover a star for a quick preview, or click or tap it to open repository details. Type anywhere on the idle map, press `/` or Ctrl/Cmd+K, or use the Search corner control. Search by name, owner/name, GitHub URL, or purpose. Up and Down cycle highlighted candidates, Enter opens details, and Escape closes search. Choose **Results and filters** for text results and facets.
+## Explore the map
 
-Category filters include primary and secondary memberships. Repositories match any selected category, any selected provenance flag, and all selected tags. Every active filter group must match. Starred status is independent of origin. Enable **Include archived** to search archived entries. The counts show matching repositories out of the full catalog or category.
+Each star is a repository and each region is a collection. The catalog groups repositories into Programms, Web UI, Vibe Coding, Random cool stuff, Featured Plugins (Thirdparty), and Own Unreal Engine plugins.
 
-Excluded nodes and their connections dim in place. A related project or shared link can open an excluded repository. **Show in results** clears the constraints that exclude it. **Focus in map** closes the dialog and moves the camera to a visible repository. With the map focused, Space centers the active star or fits the overview. Home fits the overview. Drag to pan and scroll or pinch to zoom. Reduced motion keeps the graph readable with still highlights. Search, filters, details, and sharing remain available when WebGL fails.
+| Action | How to use it |
+| --- | --- |
+| Move around | Drag to pan. Scroll or pinch to zoom. |
+| Inspect a repository | Hover a star for a preview. Click or tap to pin and expand the card. Select another star to switch. Click empty space or press Esc to close. |
+| Search | Start typing on the map, press `/` or Ctrl/Cmd+K, or use the Search control. Try a repository name, `owner/name`, a GitHub URL, or a purpose such as `frame profiler`. |
+| Open a match | Use the arrow keys to cycle through matches and Enter to open the selected profile. **Results and filters** exposes the result list and filters. |
+| Focus the camera | Click an open area of a region to fit it. Click a router to center it and highlight its routes. Use Space to center the active map target or fit the overview, and Home to fit the overview. |
+| Switch the sky | On supported desktops, press Alt+Shift+G or choose **Use static sky** in Search. Android, touch-only devices, reduced-motion preferences, and shader failures use the static sky. |
 
-An atlas link opens the repository directly, for example `/RepoAtlas/#repo/tracy`. Back and Forward revisit repository details from the current browser history. Close or Escape returns to the overview. If clipboard access fails, the dialog displays a selectable URL.
+Category filters include both primary and secondary memberships. A repository can match any selected category and any selected provenance flag, and must match all selected tags. Every active filter group must match. Enable **Include archived** to include archived entries.
 
-In the overview, click or tap an open area of a category to fit the region. A star in the region still opens its repository details. From the keyboard, open **Search → Results and filters → Filters** and use the category’s **Focus** action. Map labels show category names. Filter counts remain available in **Filters**, and regions with no matching primary members are unavailable for focus.
+Profiles can show GitHub topics, an approved cover, and an inline README. The GitHub icon opens the upstream repository and the copy control copies its GitHub URL. Share the current **atlas view** using its URL, for example `/RepoAtlas/#repo/tracy`. Back and Forward revisit profiles from the browser history.
 
-Press **Alt+Shift+G** on desktop to switch between the animated nebula and the static star field. The same preference is available under **Search → Use static sky**. Android, touch-only devices, reduced-motion settings, and shader failures use the static sky automatically.
+<p align="center">
+  <img src="docs/images/Search.webp" alt="Map search for Tracy with its repository preview, topics, and the Read full README action" width="1000">
+</p>
 
-### Author the catalog
+## Fetch GitHub content
 
-The version 1 JSON files in `data/` contain the curated public catalog. Add a repository with a stable ID, category, purpose, and canonical GitHub URL. Add a relation when you can identify its purpose and endpoints.
+The curated catalog supplies the map, search, and canonical GitHub links. An optional refresh adds public GitHub metadata, topics, README links, eligible inline READMEs, and approved covers.
 
-- `atlas.config.json` sets the version, title, theme, and layout parameters.
-- `categories.json` defines category IDs, names, colors, and display order.
-- `repositories.json` describes repositories and their category memberships. Each repository has a stable catalog ID, and its origin and starred status are separate fields.
-- `relationships.json` connects repositories by catalog ID and names the kind of relationship.
+```sh
+npm run refresh:repositories
+npm run dev
+```
 
-After editing the catalog, validate and regenerate it.
+Set `GITHUB_TOKEN` in the shell for authenticated refreshes. If you already have a token, PowerShell can read it without echoing it or putting it in your command history.
+
+```powershell
+$env:GITHUB_TOKEN = [System.Net.NetworkCredential]::new('', (Read-Host 'GitHub token' -AsSecureString)).Password
+try {
+    npm.cmd run refresh:repositories
+} finally {
+    Remove-Item Env:GITHUB_TOKEN -ErrorAction SilentlyContinue
+}
+npm.cmd run dev
+```
+
+For a running dev server, run `npm run cook:repositories` to apply the new snapshot and reload the page if needed. The refresh writes `.cache/repository-content.json`. The cook writes the manifest in `src/generated/` and content-addressed assets in `public/repository-content/`. Keep those generated files and credentials out of Git.
+
+### How inline READMEs are selected
+
+- The refresh checks the README selected by GitHub at a specific commit. Supported license IDs are MIT, ISC, Apache-2.0, BSD-2-Clause, and BSD-3-Clause. Automatic publishing checks for applicable license and notice files at that commit.
+- [Repository content policy](data/repository-content-policy.json) entries take precedence. Tracy uses a pinned README and a verified license notice. Cover approvals are separate and use an explicit source and digest.
+- The build sanitizes eligible Markdown and publishes it as a static asset. **Read full README** loads that asset on demand. **Read README on GitHub** is available when a source link was verified but the document could not be included inline. A profile with no README has no README action.
+- A standard build can use the last valid snapshot offline. An enriched build refreshes before compiling. Review the build’s README coverage totals when coverage changes.
+
+## Customize a fork
+
+1. Fork the repository, clone your fork, and run `npm ci`.
+2. Update the title, subtitle, and owner in [atlas.config.json](data/atlas.config.json). Update [index.html](index.html), the favicon, and this README if you are changing the project’s name or appearance.
+3. Edit the catalog and navigation files below. Keep repository IDs stable to preserve shared URLs.
+4. Regenerate the layout if membership or geometry changed. Review the map and accept the new baseline with your source data.
+5. Update [the workflow](.github/workflows/repoatlas.yml) if your fork uses a default branch other than `master`. Update both trigger branch filters and the deploy job's branch condition.
+
+| File | What to customize |
+| --- | --- |
+| [`data/atlas.config.json`](data/atlas.config.json) | Map title, description, owner, and layout settings such as seed and spacing. |
+| [`data/categories.json`](data/categories.json) | Region IDs, names, descriptions, colors, and display order. |
+| [`data/repositories.json`](data/repositories.json) | Canonical GitHub URLs, descriptions, search terms, provenance, archive status, and category membership. |
+| [`data/relationships.json`](data/relationships.json) | Meaningful relationships between existing repositories, such as a verified fork. |
+| [`data/map-navigation.json`](data/map-navigation.json) | Router labels, coordinates, radii, and destinations. Routes originate at a router and can lead to regions or other routers. |
+| [`data/repository-content-policy.json`](data/repository-content-policy.json) | Explicit README overrides and approved social-preview images. Most eligible READMEs use the shared policy. |
+| [`layout/baseline.json`](layout/baseline.json) | Checked-in output that keeps map positions stable between builds. |
+
+### Add or move repositories
+
+Use an existing entry in [`data/repositories.json`](data/repositories.json) as a template. Set a unique ID, the GitHub owner and repository name, and a canonical `https://github.com/OWNER/REPOSITORY` URL. Choose one `primaryCategoryId` for placement and optional `secondaryCategoryIds` for filtering. Add a description, purpose, and useful tags or aliases. Choose provenance from the [catalog schema](src/domain/schema.ts). Starred status is independent of provenance.
+
+If you remove a region or repository, update relationships, router destinations, and policy entries that reference it. Then validate and refresh the layout.
 
 ```sh
 npm run validate:data
+npm run layout:refresh
+git diff -- layout/baseline.json
 npm run generate:atlas
 ```
 
-Validation reports the file, record when available, and field. The generator validates the local inputs again and writes `src/generated/atlas.json`. Development, unit tests, type checking, and production build generate the bundle before loading it. During a running dev session, rerun generation after editing the catalog.
+For a description or search-text edit, validate and regenerate the atlas without refreshing the baseline. For a structural edit, review the baseline diff and commit it alongside the catalog changes. Check that routers still clear region bounds and point to the intended destinations.
 
-The tracked `layout/baseline.json` records accepted positions. Edits to names, descriptions, and purpose text reuse those coordinates. If you add or remove a repository, change primary categories or relationships, or adjust layout settings, refresh deliberately.
+### Use a custom catalog, interface, or host
 
-```sh
-npm run layout:refresh
-git diff -- layout/baseline.json
-```
+- **Catalog only.** Replace the entries in `data/`, preserve the [schema](src/domain/schema.ts), and generate a new baseline. Run `npm run validate:data -- ./path/to/data` to validate a separate data directory.
+- **Custom interface.** Start with [`src/App.vue`](src/App.vue) for page composition, [`src/components/`](src/components/) for search and profiles, and [`src/atlas/`](src/atlas/) for map rendering and input. Keep search and repository URLs usable with the static sky and reduced motion.
+- **Custom hosting.** Deploy `dist/` to any static host. Use `--base /` at the site root or `--base /your-path/` for a subdirectory. Repository links use a URL hash, so copying a profile link does not require a separate server route.
+- **Custom enrichment.** Run the refresh in your build environment, pass the token through its environment, and compile the snapshot with the normal build. The deployed site uses static files and can load upstream images directly when a profile opens.
 
-Review the displacement report and commit the updated baseline with the source data. If validation or layout fails, generation preserves the last good bundle.
+## Continuous integration and GitHub Pages
 
-### Build and verify
+Enable **Settings → Pages → Build and deployment → Source → GitHub Actions** in the repository. The [workflow](.github/workflows/repoatlas.yml) has three jobs.
 
-```sh
-npm run type-check
-npm run test:unit -- --run
-npm run build
-```
+| Job | Pull request to `master` | Push to `master` |
+| --- | --- | --- |
+| Verify | Validate the catalog and run unit tests | Same checks |
+| Build | Type-check, produce the static site, and check its HTML and assets | Restore the previous snapshot, refresh public GitHub content, build, and upload the Pages artifact |
+| Deploy | — | Publish to GitHub Pages after the build passes |
 
-For a GitHub Pages project served at `/RepoAtlas/`, pass that base path to Vite. Replace it with the path for your project when needed.
+The publish build uses the base path reported by GitHub Pages. GitHub supplies a short-lived token for the refresh step. For a separate credential, configure an Actions repository secret named `REPOATLAS_README_TOKEN` and map it to `GITHUB_TOKEN` only in the refresh step.
+
+To preview the Pages layout locally, use a base path that matches your repository name.
 
 ```sh
 npm run build -- --base /RepoAtlas/
 npm run preview -- --base /RepoAtlas/
 ```
 
-The build produces `dist/` with the map and its local catalog. GitHub API calls are outside the build and runtime. **Open on GitHub** is a regular navigation link.
+Use `npm run build:enriched -- --base /RepoAtlas/` if you want to refresh GitHub content as part of the same command.
 
-In the Pages preview, check that the graph fills the window. Hover Tracy, move into its preview, then leave the preview or drag the map to dismiss it. Type `profiler` on the map, cycle candidates with the arrow keys, and press Enter. Verify that search leaves the camera in place, Escape restores keyboard focus, and Home fits the map. On touch, tap a star and open Search from the corner control. Repeat with reduced motion and with WebGL disabled.
+## Command reference
 
-Activate the Web router and check that it focuses with a highlighted route to Web UI. The Unreal Engine router highlights both Unreal plugin regions. Hover an open part of a region and click to fit its bounds. Try the equivalent keyboard action, test that a repository star takes priority over category focus, and verify that drag and pinch never activate a category. With reduced motion, the router and region focus immediately and their highlights remain visible.
+| Command | Purpose |
+| --- | --- |
+| `npm ci` | Install the locked dependencies. |
+| `npm run dev` | Prepare the data and start the hot-reloading Vite server. |
+| `npm run validate:data` | Check catalog records, references, and navigation data. |
+| `npm run generate:atlas` | Generate `src/generated/atlas.json` using the tracked baseline. |
+| `npm run layout:refresh` | Recompute and write the tracked layout baseline. |
+| `npm run refresh:repositories` | Fetch public GitHub content into the local snapshot. |
+| `npm run cook:repositories` | Compile the snapshot into a manifest and static assets. |
+| `npm run type-check` | Prepare generated data and type-check the project. |
+| `npm run test:unit -- --run` | Run the Vitest suite once. |
+| `npm run build` | Type-check and create the static site in `dist/`. |
+| `npm run build:enriched` | Refresh GitHub content and run the production build. |
+| `npm run preview` | Serve `dist/` locally. |
+| `npm run lint` | Run Oxlint and ESLint with automatic fixes. |
+| `npm run format` | Format source files in `src/`. |
 
-Open `/RepoAtlas/#repo/tracy` directly. Check that the profile opens, then search for another repository and use Back and Forward to revisit the two profiles. Copy an atlas link and open it in a new tab. To check the copy fallback, deny clipboard access and verify that the card shows a selectable URL.
+For reproducible catalog experiments, `node scripts/catalog-fixtures.ts small 42` prints a seeded synthetic catalog. Use the `benchmark` profile for 1,000 repositories or `stress` for 5,000. Run layout or performance experiments in a separate working copy to keep synthetic data out of your catalog.
 
-The discovery performance check uses the seeded `benchmark` fixture below (1,000 repositories, seed 42) in a disposable copy. In the production preview, time the browser from the search input event to the next frame after the ranked results and count update. After 12 warmups, measure 60 samples across broad, multi-token, exact, pasted GitHub URL, and zero-result queries. The measured p95 was 92.9 ms against a 100 ms target on Windows x64, Ryzen 9 9950X3D, Node 24.18.0, and Chromium 159 with SwiftShader.
+## Verify and troubleshoot
 
-The first cosmic graph benchmark used 1,000 repositories, 2,500 relationships, and seed 42. On Windows with Edge 158, an RTX 5080, and a 1440 × 900 viewport at DPR 1, the idle frame interval was 8.4 ms p95 over 72 samples. Search to visible results was 8.0 ms p95 over 40 samples. A Chromium run with SwiftShader reached 116.7 ms and 112.9 ms respectively. These runs describe the two renderers in this setup.
+- **Pages shows a blank screen.** Check that the build base matches the URL prefix. Run the matching local preview and look for missing asset requests.
+- **A new repository shows no inline README.** Check the refresh output and the build’s coverage totals. A repository may have no README, unverifiable terms, or markup the reader cannot include. Rate-limited refreshes can be retried with a token while reusing the existing snapshot.
+- **A region or router moved unexpectedly.** Inspect the layout baseline diff, check router coordinates and target IDs, and review the overview before committing.
+- **Before publishing a fork.** Open a direct profile link, search and filter the catalog, select a region and a router, and open an inline README. Check keyboard navigation, touch input, the static sky, and reduced motion.
 
-With category and connection effects enabled, the same seeded fixture on Edge 158 and the RTX 5080 measured 8.4 ms p95 frame interval at idle and while highlighting one-hop connections. Search to visible results measured 8.6 ms p95. Each frame measurement used 72 samples, and the search measurement used 40.
+## License
 
-### Layout test fixtures
+RepoAtlas is released under the [MIT License](LICENSE), copyright © 2026 Artem Podorozhko. Keep the copyright and license notice with copies or substantial portions of the software.
 
-Run `node scripts/catalog-fixtures.ts small 42` to print a seeded synthetic fixture. The `benchmark` and `stress` profiles contain 1,000 and 5,000 nodes, respectively. On Windows x64 with Node 24.18.0, a Ryzen 9 9950X3D, and seed 42, layout generation took about 0.41 seconds for 1,000 nodes and 3.07 seconds for 5,000 nodes. These observations measure generation on that machine.
-
-### Lint with [ESLint](https://eslint.org/)
-
-```sh
-npm run lint
-```
+Linked repositories, upstream README text, license notices, and third-party preview images retain their own terms. Check the original source before reusing them outside RepoAtlas.

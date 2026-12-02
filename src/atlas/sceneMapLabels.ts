@@ -245,7 +245,6 @@ export function createMapLabelLayer(
         candidates,
         activeIds,
         obstacles,
-        previous: labels,
         measure,
       }),
     )

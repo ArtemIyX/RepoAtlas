@@ -126,7 +126,6 @@ const { createAtlasSceneModel: createScene } = await vi.importActual<
 afterEach(() => {
   vi.unstubAllGlobals()
   vi.useRealTimers()
-  window.localStorage.removeItem('repoatlas.staticSky')
 })
 
 async function showSearchResults(wrapper: VueWrapper) {
@@ -140,6 +139,10 @@ async function showSearchResults(wrapper: VueWrapper) {
 
 describe('RepoAtlas', () => {
   beforeEach(() => {
+    // Node's native localStorage can shadow the browser storage provided by jsdom.
+    const storage = jsdom.window.localStorage
+    storage.clear()
+    vi.stubGlobal('localStorage', storage)
     window.history.replaceState(null, '', window.location.pathname)
     vi.mocked(getRepositoryContent).mockReset()
     mountScene.mockReset()
@@ -481,7 +484,6 @@ describe('RepoAtlas', () => {
       y: 80,
       width: 35,
       height: 19,
-      anchor: 'right' as const,
       active: true,
     }
     callbacks.positionLabels?.([layout])
