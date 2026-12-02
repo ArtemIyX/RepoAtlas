@@ -43,14 +43,14 @@ Open the URL Vite prints. On Windows, use `npm.cmd` in place of `npm` if PowerSh
 
 Each star is a repository and each region is a collection. The catalog groups repositories into Programms, Web UI, Vibe Coding, Random cool stuff, Featured Plugins (Thirdparty), and Own Unreal Engine plugins.
 
-| Action | How to use it |
-| --- | --- |
-| Move around | Drag to pan. Scroll or pinch to zoom. |
-| Inspect a repository | Hover a star for a preview. Click or tap to pin and expand the card. Select another star to switch. Click empty space or press Esc to close. |
-| Search | Start typing on the map, press `/` or Ctrl/Cmd+K, or use the Search control. Try a repository name, `owner/name`, a GitHub URL, or a purpose such as `frame profiler`. |
-| Open a match | Use the arrow keys to cycle through matches and Enter to open the selected profile. **Results and filters** exposes the result list and filters. |
-| Focus the camera | Click an open area of a region to fit it. Click a router to center it and highlight its routes. Use Space to center the active map target or fit the overview, and Home to fit the overview. |
-| Switch the sky | On supported desktops, press Alt+Shift+G or choose **Use static sky** in Search. Android, touch-only devices, reduced-motion preferences, and shader failures use the static sky. |
+| Action               | How to use it                                                                                                                                                                                |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Move around          | Drag to pan. Scroll or pinch to zoom.                                                                                                                                                        |
+| Inspect a repository | Hover a star for a preview. Click or tap to pin and expand the card. Select another star to switch. Click empty space or press Esc to close.                                                 |
+| Search               | Start typing on the map, press `/` or Ctrl/Cmd+K, or use the Search control. Try a repository name, `owner/name`, a GitHub URL, or a purpose such as `frame profiler`.                       |
+| Open a match         | Use the arrow keys to cycle through matches and Enter to open the selected profile. **Results and filters** exposes the result list and filters.                                             |
+| Focus the camera     | Click an open area of a region to fit it. Click a router to center it and highlight its routes. Use Space to center the active map target or fit the overview, and Home to fit the overview. |
+| Switch the sky       | On supported desktops, press Alt+Shift+G or choose **Use static sky** in Search. Android, touch-only devices, reduced-motion preferences, and shader failures use the static sky.            |
 
 Category filters include both primary and secondary memberships. A repository can match any selected category and any selected provenance flag, and must match all selected tags. Every active filter group must match. Enable **Include archived** to include archived entries.
 
@@ -98,15 +98,15 @@ For a running dev server, run `npm run cook:repositories` to apply the new snaps
 4. Regenerate the layout if membership or geometry changed. Review the map and accept the new baseline with your source data.
 5. Update [the workflow](.github/workflows/repoatlas.yml) if your fork uses a default branch other than `master`. Update both trigger branch filters and the deploy job's branch condition.
 
-| File | What to customize |
-| --- | --- |
-| [`data/atlas.config.json`](data/atlas.config.json) | Map title, description, owner, and layout settings such as seed and spacing. |
-| [`data/categories.json`](data/categories.json) | Region IDs, names, descriptions, colors, and display order. |
-| [`data/repositories.json`](data/repositories.json) | Canonical GitHub URLs, descriptions, search terms, provenance, archive status, and category membership. |
-| [`data/relationships.json`](data/relationships.json) | Meaningful relationships between existing repositories, such as a verified fork. |
-| [`data/map-navigation.json`](data/map-navigation.json) | Router labels, coordinates, radii, and destinations. Routes originate at a router and can lead to regions or other routers. |
-| [`data/repository-content-policy.json`](data/repository-content-policy.json) | Explicit README overrides and approved social-preview images. Most eligible READMEs use the shared policy. |
-| [`layout/baseline.json`](layout/baseline.json) | Checked-in output that keeps map positions stable between builds. |
+| File                                                                         | What to customize                                                                                                           |
+| ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| [`data/atlas.config.json`](data/atlas.config.json)                           | Map title, description, owner, and layout settings such as seed and spacing.                                                |
+| [`data/categories.json`](data/categories.json)                               | Region IDs, names, descriptions, colors, and display order.                                                                 |
+| [`data/repositories.json`](data/repositories.json)                           | Canonical GitHub URLs, descriptions, search terms, provenance, archive status, and category membership.                     |
+| [`data/relationships.json`](data/relationships.json)                         | Meaningful relationships between existing repositories, such as a verified fork.                                            |
+| [`data/map-navigation.json`](data/map-navigation.json)                       | Router labels, coordinates, radii, and destinations. Routes originate at a router and can lead to regions or other routers. |
+| [`data/repository-content-policy.json`](data/repository-content-policy.json) | Explicit README overrides and approved social-preview images. Most eligible READMEs use the shared policy.                  |
+| [`layout/baseline.json`](layout/baseline.json)                               | Checked-in output that keeps map positions stable between builds.                                                           |
 
 ### Add or move repositories
 
@@ -134,11 +134,11 @@ For a description or search-text edit, validate and regenerate the atlas without
 
 Enable **Settings → Pages → Build and deployment → Source → GitHub Actions** in the repository. The [workflow](.github/workflows/repoatlas.yml) has three jobs.
 
-| Job | Pull request to `master` | Push to `master` |
-| --- | --- | --- |
-| Verify | Validate the catalog and run unit tests | Same checks |
-| Build | Type-check, produce the static site, and check its HTML and assets | Restore the previous snapshot, refresh public GitHub content, build, and upload the Pages artifact |
-| Deploy | — | Publish to GitHub Pages after the build passes |
+| Job    | Pull request to `master`                                           | Push to `master`                                                                                   |
+| ------ | ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
+| Verify | Validate the catalog and run unit tests                            | Same checks                                                                                        |
+| Build  | Type-check, produce the static site, and check its HTML and assets | Restore the previous snapshot, refresh public GitHub content, build, and upload the Pages artifact |
+| Deploy | —                                                                  | Publish to GitHub Pages after the build passes                                                     |
 
 The publish build uses the base path reported by GitHub Pages. GitHub supplies a short-lived token for the refresh step. For a separate credential, configure an Actions repository secret named `REPOATLAS_README_TOKEN` and map it to `GITHUB_TOKEN` only in the refresh step.
 
@@ -153,22 +153,22 @@ Use `npm run build:enriched -- --base /RepoAtlas/` if you want to refresh GitHub
 
 ## Command reference
 
-| Command | Purpose |
-| --- | --- |
-| `npm ci` | Install the locked dependencies. |
-| `npm run dev` | Prepare the data and start the hot-reloading Vite server. |
-| `npm run validate:data` | Check catalog records, references, and navigation data. |
-| `npm run generate:atlas` | Generate `src/generated/atlas.json` using the tracked baseline. |
-| `npm run layout:refresh` | Recompute and write the tracked layout baseline. |
-| `npm run refresh:repositories` | Fetch public GitHub content into the local snapshot. |
-| `npm run cook:repositories` | Compile the snapshot into a manifest and static assets. |
-| `npm run type-check` | Prepare generated data and type-check the project. |
-| `npm run test:unit -- --run` | Run the Vitest suite once. |
-| `npm run build` | Type-check and create the static site in `dist/`. |
-| `npm run build:enriched` | Refresh GitHub content and run the production build. |
-| `npm run preview` | Serve `dist/` locally. |
-| `npm run lint` | Run Oxlint and ESLint with automatic fixes. |
-| `npm run format` | Format source files in `src/`. |
+| Command                        | Purpose                                                         |
+| ------------------------------ | --------------------------------------------------------------- |
+| `npm ci`                       | Install the locked dependencies.                                |
+| `npm run dev`                  | Prepare the data and start the hot-reloading Vite server.       |
+| `npm run validate:data`        | Check catalog records, references, and navigation data.         |
+| `npm run generate:atlas`       | Generate `src/generated/atlas.json` using the tracked baseline. |
+| `npm run layout:refresh`       | Recompute and write the tracked layout baseline.                |
+| `npm run refresh:repositories` | Fetch public GitHub content into the local snapshot.            |
+| `npm run cook:repositories`    | Compile the snapshot into a manifest and static assets.         |
+| `npm run type-check`           | Prepare generated data and type-check the project.              |
+| `npm run test:unit -- --run`   | Run the Vitest suite once.                                      |
+| `npm run build`                | Type-check and create the static site in `dist/`.               |
+| `npm run build:enriched`       | Refresh GitHub content and run the production build.            |
+| `npm run preview`              | Serve `dist/` locally.                                          |
+| `npm run lint`                 | Run Oxlint and ESLint with automatic fixes.                     |
+| `npm run format`               | Format source files in `src/`.                                  |
 
 For reproducible catalog experiments, `node scripts/catalog-fixtures.ts small 42` prints a seeded synthetic catalog. Use the `benchmark` profile for 1,000 repositories or `stress` for 5,000. Run layout or performance experiments in a separate working copy to keep synthetic data out of your catalog.
 
