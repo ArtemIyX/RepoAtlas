@@ -14,6 +14,14 @@ const policyPath = fileURLToPath(new URL('../data/repository-content-policy.json
 export const readmeLimit = 256 * 1024
 export const noticeLimit = 64 * 1024
 export const coverLimit = 1024 * 1024
+export const readmeAttachmentLimit = 4 * coverLimit
+export const readmeAttachmentCount = 8
+
+export function isGitHubReadmeAttachment(value: string) {
+  return /^https:\/\/github\.com\/user-attachments\/assets\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(
+    value,
+  )
+}
 export const slugSchema = z
   .string()
   .regex(/^[a-z0-9-]+\/[a-z0-9_.-]+$/i)
@@ -77,6 +85,13 @@ const metadataSchema = z.strictObject({
   defaultBranch: z.string().min(1).max(255),
   githubId: z.int().positive(),
 })
+const imageFormat = z.enum(['png', 'jpg', 'webp'])
+const cachedReadmeAttachmentSchema = z.strictObject({
+  url: z.string().refine(isGitHubReadmeAttachment),
+  format: imageFormat,
+  base64: z.string().max(Math.ceil(coverLimit / 3) * 4),
+  sha256: digestSchema,
+})
 const cachedReadmeSchema = z.strictObject({
   commit: commitSchema.optional(),
   ref: pathSchema.optional(),
@@ -86,6 +101,7 @@ const cachedReadmeSchema = z.strictObject({
   markdown: z.string().max(readmeLimit).optional(),
   sha256: digestSchema.optional(),
   policyHash: digestSchema.optional(),
+  attachments: z.array(cachedReadmeAttachmentSchema).max(readmeAttachmentCount).optional(),
   notices: z
     .array(z.strictObject({ path: pathSchema, text: z.string().min(1).max(noticeLimit) }))
     .max(8)
@@ -93,7 +109,7 @@ const cachedReadmeSchema = z.strictObject({
 })
 const cachedCoverSchema = z.strictObject({
   url: z.string().refine((value) => approvedCoverUrl(value) !== undefined),
-  format: z.enum(['png', 'jpg', 'webp']),
+  format: imageFormat,
   base64: z.string().max(Math.ceil(coverLimit / 3) * 4),
 })
 export const cacheEntrySchema = z.strictObject({
@@ -118,6 +134,7 @@ export type ReadmePolicy = z.infer<typeof readmePolicySchema>
 export type CoverPolicy = z.infer<typeof coverPolicySchema>
 export type CachedEntry = z.infer<typeof cacheEntrySchema>
 export type CachedReadme = z.infer<typeof cachedReadmeSchema>
+export type CachedReadmeAttachment = z.infer<typeof cachedReadmeAttachmentSchema>
 export type CachedCover = z.infer<typeof cachedCoverSchema>
 export type ContentMetadata = Omit<RepositoryContent, 'readme' | 'cover'>
 export type ContentTarget = { id: string; slug: string; url: string; githubId?: number }

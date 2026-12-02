@@ -6,7 +6,7 @@ import type {
   RepositoryContentManifest,
   RepositoryReadmeAsset,
 } from '../src/domain/repositoryContentTypes.ts'
-import { checkedCover } from './repository-content-cover.ts'
+import { checkedCover, checkedReadmeAttachment } from './repository-content-cover.ts'
 import { compileReadme, UnsupportedReadmeMarkup } from './repository-content-markdown.ts'
 import {
   atomicWrite,
@@ -19,6 +19,7 @@ import {
   policyFor,
   readContentCache,
   readContentPolicy,
+  readmeAttachmentLimit,
   readmeLimit,
   readmePolicyHash,
   readmeLicenseMatches,
@@ -40,9 +41,9 @@ export function cookRepositories(
   const entries = new Map(cache.map((entry) => [entry.metadata.id, entry]))
   const repositories: Record<string, RepositoryContent> = Object.create(null)
 
-  function addFile(content: string | Buffer, extension: string) {
+  function addFile(content: string | Buffer, extension: string, outputFiles = files) {
     const name = `${sha256(content)}.${extension}`
-    files.set(name, content)
+    outputFiles.set(name, content)
     return `${assetLocation}/${name}`
   }
 
@@ -78,14 +79,30 @@ export function cookRepositories(
         )
       ) {
         try {
-          const { html, excerpt } = compileReadme(markdown, {
-            url,
-            path,
-            commit,
-            description,
-            defaultBranch: repository.defaultBranch,
-          })
+          const imageFiles = new Map<string, string | Buffer>()
+          const attachments = new Map(
+            readme.attachments?.map((attachment) => [attachment.url, attachment]),
+          )
+          const attachmentPaths = new Map<string, string>()
+          let remaining = readmeAttachmentLimit
+          const { html, excerpt } = compileReadme(
+            markdown,
+            { url, path, commit, description, defaultBranch: repository.defaultBranch },
+            (imageUrl) => {
+              const publishedPath = attachmentPaths.get(imageUrl)
+              if (publishedPath) return publishedPath
+              const attachment = attachments.get(imageUrl)
+              if (!attachment) return
+              const bytes = checkedReadmeAttachment(attachment)
+              if (!bytes || bytes.length > remaining) return
+              remaining -= bytes.length
+              const imagePath = './' + addFile(bytes, attachment.format, imageFiles)
+              attachmentPaths.set(imageUrl, imagePath)
+              return imagePath
+            },
+          )
           if (html.trim() && html.length <= 2_097_152) {
+            for (const [name, bytes] of imageFiles) files.set(name, bytes)
             const asset: RepositoryReadmeAsset = {
               schemaVersion: 1,
               html,

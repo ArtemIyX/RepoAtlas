@@ -1,5 +1,14 @@
-import type { CachedCover, CoverPolicy } from './repository-content-model.ts'
-import { approvedCoverUrl, coverLimit, sha256 } from './repository-content-model.ts'
+import type {
+  CachedCover,
+  CachedReadmeAttachment,
+  CoverPolicy,
+} from './repository-content-model.ts'
+import {
+  approvedCoverUrl,
+  coverLimit,
+  isGitHubReadmeAttachment,
+  sha256,
+} from './repository-content-model.ts'
 
 export function coverFormat(bytes: Buffer): CachedCover['format'] | undefined {
   if (
@@ -31,17 +40,22 @@ export function coverFormat(bytes: Buffer): CachedCover['format'] | undefined {
   return undefined
 }
 
+function checkedRaster(asset: Pick<CachedCover, 'base64' | 'format'>, digest: string) {
+  const bytes = Buffer.from(asset.base64, 'base64')
+  if (bytes.length <= coverLimit && coverFormat(bytes) === asset.format && sha256(bytes) === digest)
+    return bytes
+}
+
+export function checkedReadmeAttachment(attachment: CachedReadmeAttachment) {
+  if (!isGitHubReadmeAttachment(attachment.url)) return
+  return checkedRaster(attachment, attachment.sha256)
+}
+
 export function checkedCover(
   cover: CachedCover | undefined,
   approved: CoverPolicy,
   githubId: number,
 ) {
   if (!cover || cover.url !== approved.url || approvedCoverUrl(approved.url) !== githubId) return
-  const bytes = Buffer.from(cover.base64, 'base64')
-  if (
-    bytes.length <= coverLimit &&
-    coverFormat(bytes) === cover.format &&
-    sha256(bytes) === approved.sha256
-  )
-    return bytes
+  return checkedRaster(cover, approved.sha256)
 }

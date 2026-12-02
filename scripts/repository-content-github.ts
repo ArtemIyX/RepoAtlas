@@ -1,5 +1,6 @@
 import { z } from 'zod'
-import { coverFormat } from './repository-content-cover.ts'
+import { checkedReadmeAttachment, coverFormat } from './repository-content-cover.ts'
+import { findReadmeAttachments } from './repository-content-markdown.ts'
 import {
   approvedCoverUrl,
   cachedReadmePolicy,
@@ -9,6 +10,7 @@ import {
   githubBlobUrl,
   isRepositoryPath,
   noticeLimit,
+  readmeAttachmentLimit,
   readmeLimit,
   readmePolicyHash,
   readmeLicenseMatches,
@@ -18,6 +20,7 @@ import {
 import type {
   CachedCover,
   CachedReadme,
+  CachedReadmeAttachment,
   ContentMetadata,
   ContentTarget,
   CoverPolicy,
@@ -26,6 +29,11 @@ import type {
 
 const api = 'https://api.github.com'
 const rawGitHub = 'https://raw.githubusercontent.com'
+const attachmentOrigins = new Set([
+  'https://github-production-user-asset-6210df.s3.amazonaws.com',
+  'https://user-images.githubusercontent.com',
+  'https://private-user-images.githubusercontent.com',
+])
 const jsonLimit = 1024 * 1024
 const githubPageLimit = 2 * 1024 * 1024
 const retryLimitMs = 1_000
@@ -175,7 +183,7 @@ export function createGitHubClient({
           ...options,
           headers,
           redirect: 'manual',
-          signal: AbortSignal.timeout(8_000),
+          signal: options.signal ?? AbortSignal.timeout(8_000),
         })
       } catch {
         throw new RequestFailure('request timed out or failed')
@@ -365,6 +373,61 @@ export function createGitHubClient({
     return { policy, licensePath: detected.path }
   }
 
+  async function readmeAttachment(
+    url: string,
+    limit: number,
+    signal: AbortSignal,
+  ): Promise<CachedReadmeAttachment | undefined> {
+    let image = await request(url, { signal }, false)
+    if (image.status >= 301 && image.status <= 308) {
+      const location = image.headers.get('location')
+      await image.body?.cancel()
+      if (!location) return
+      const redirect = new URL(location, url)
+      if (!attachmentOrigins.has(redirect.origin) || redirect.username || redirect.password) return
+      image = await request(redirect.href, { signal }, false)
+    }
+    const mime = image.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase()
+    if (!image.ok || !Object.values(mediaTypes).some((type) => type === mime)) {
+      await image.body?.cancel()
+      return
+    }
+    const bytes = await boundedBody(image, limit)
+    if (!bytes) return
+    const format = coverFormat(bytes)
+    if (!format || mediaTypes[format] !== mime) return
+    return { url, format, base64: bytes.toString('base64'), sha256: sha256(bytes) }
+  }
+
+  async function withReadmeAttachments(readme: CachedReadme): Promise<CachedReadme> {
+    if (!readme.markdown) return readme
+    const cached = new Map(readme.attachments?.map((attachment) => [attachment.url, attachment]))
+    const attachments: CachedReadmeAttachment[] = []
+    const signal = AbortSignal.timeout(8_000)
+    let remaining = readmeAttachmentLimit
+    for (const url of findReadmeAttachments(readme.markdown)) {
+      if (remaining <= 0) break
+      const existing = cached.get(url)
+      const bytes = existing && checkedReadmeAttachment(existing)
+      if (existing && bytes && bytes.length <= remaining) {
+        remaining -= bytes.length
+        attachments.push(existing)
+        continue
+      }
+      if (signal.aborted) continue
+      try {
+        const image = await readmeAttachment(url, Math.min(coverLimit, remaining), signal)
+        if (image) {
+          remaining -= Buffer.byteLength(image.base64, 'base64')
+          attachments.push(image)
+        }
+      } catch {
+        // Attachment availability does not determine whether the README can be read.
+      }
+    }
+    return attachments.length || readme.attachments ? { ...readme, attachments } : readme
+  }
+
   async function readme(
     metadata: ContentMetadata,
     override: ReadmePolicy | undefined,
@@ -401,7 +464,7 @@ export function createGitHubClient({
       previous.markdown &&
       readmeLicenseMatches(previous, previousPolicy, githubLicense)
     ) {
-      return previous
+      return withReadmeAttachments(previous)
     }
 
     let path = pinned?.path
@@ -435,7 +498,7 @@ export function createGitHubClient({
       notices.push({ path: notice, text })
     }
     if (!readmeLicenseMatches({ ...source, notices }, approved, githubLicense)) return source
-    return {
+    return withReadmeAttachments({
       ...source,
       selectionVerified: true,
       markdown,
@@ -443,7 +506,7 @@ export function createGitHubClient({
       policyHash: readmePolicyHash(approved),
       ...(automatic && { automaticLicensePath: automatic.licensePath }),
       notices,
-    }
+    })
   }
 
   async function cover(
