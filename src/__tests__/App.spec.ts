@@ -424,7 +424,7 @@ describe('RepoAtlas', () => {
     wrapper.unmount()
   })
 
-  it('shows the selected label and hides it when its anchor leaves the map', async () => {
+  it('keeps projected map labels decorative and hides them while the profile is open', async () => {
     const wrapper = mount(App)
     await flushPromises()
     const call = mountScene.mock.lastCall
@@ -433,25 +433,32 @@ describe('RepoAtlas', () => {
     const callbacks = call[2]
     expect(wrapper.find('.atlas-node-label').exists()).toBe(false)
 
-    callbacks.selectNode(node)
-    callbacks.positionLabel({ x: 120, y: 80, width: 400, height: 300 })
+    const layout = {
+      id: 'vue',
+      name: 'core',
+      x: 120,
+      y: 80,
+      width: 35,
+      height: 19,
+      anchor: 'right' as const,
+      active: true,
+    }
+    callbacks.positionLabels?.([layout])
     await wrapper.vm.$nextTick()
     const label = wrapper.get('.atlas-node-label')
-    expect(label.text()).toBe('vuejs/core')
+    expect(label.text()).toBe('core')
     expect(label.attributes('data-node-id')).toBe('vue')
-    expect(label.attributes('style')).toContain('--anchor-x: 120px')
-    expect(wrapper.find('[data-repository-id="vue"]').exists()).toBe(false)
-    expect(wrapper.get('dialog[open] h2').attributes('aria-label')).toBe('vuejs/core')
-    expect(wrapper.get('dialog a').attributes('href')).toBe('https://github.com/vuejs/core')
+    expect(label.attributes('style')).toContain('left: 120px')
+    expect(wrapper.get('.atlas-labels').attributes('aria-hidden')).toBe('true')
 
-    callbacks.positionLabel({ x: 75, y: 40, width: 400, height: 300 })
+    callbacks.positionLabels?.([{ ...layout, x: 75 }])
     await wrapper.vm.$nextTick()
-    expect(label.attributes('style')).toContain('--anchor-x: 75px')
+    expect(label.attributes('style')).toContain('left: 75px')
 
-    callbacks.positionLabel(null)
+    callbacks.selectNode(node)
     await wrapper.vm.$nextTick()
     expect(wrapper.find('.atlas-node-label').exists()).toBe(false)
-    expect(wrapper.get('dialog[open] h2').attributes('aria-label')).toBe('vuejs/core')
+    expect(wrapper.get('dialog a').attributes('href')).toBe('https://github.com/vuejs/core')
     wrapper.unmount()
   })
 

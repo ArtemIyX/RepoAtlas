@@ -2,7 +2,9 @@ import { EventBoundary, FederatedPointerEvent, Graphics, Point, Sprite, type Tic
 import { Viewport } from 'pixi-viewport'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AtlasSceneData, AtlasSceneNode } from '../atlas/createAtlasSceneModel'
-import { mountAtlasScene, type NodeAnchor, type NodeHoverTarget } from '../atlas/mountAtlasScene'
+import { mountAtlasScene, type NodeHoverTarget } from '../atlas/mountAtlasScene'
+
+import type { MapLabel } from '../atlas/mapLabels'
 
 const { captureCamera, captureTick } = vi.hoisted(() => ({
   captureCamera: vi.fn<(camera: Viewport) => void>(),
@@ -135,7 +137,8 @@ async function setup(reducedMotion = false, touchOnly = false) {
   })
   const callbacks = {
     selectNode: vi.fn<(node: AtlasSceneNode) => void>(),
-    positionLabel: vi.fn<(anchor: NodeAnchor | null) => void>(),
+    positionLabels: vi.fn<(labels: readonly MapLabel[]) => void>(),
+    previewLabelId: vi.fn<() => string | undefined>(),
     hoverNode: vi.fn<(target: NodeHoverTarget | null, immediate?: boolean) => void>(),
     focusCategory: vi.fn<(id: string) => void>(),
   }
@@ -168,6 +171,48 @@ async function setup(reducedMotion = false, touchOnly = false) {
 
   return { camera, callbacks, handle, pointer, canvas, abort, motionPreference, tick }
 }
+
+describe('repository map labels', () => {
+  it('reveals nearby names after dwell and lets the exact preview replace the matching name', async () => {
+    const now = vi.spyOn(performance, 'now').mockReturnValue(200)
+    const { callbacks, pointer, tick } = await setup()
+    pointer('pointermove', 163)
+    tick()
+    expect(callbacks.positionLabels).not.toHaveBeenCalled()
+
+    now.mockReturnValue(281)
+    tick()
+    expect(callbacks.positionLabels).toHaveBeenLastCalledWith([
+      expect.objectContaining({ id: 'b', name: 'b' }),
+    ])
+
+    callbacks.previewLabelId.mockReturnValue('b')
+    tick()
+    expect(callbacks.positionLabels).toHaveBeenLastCalledWith([])
+    callbacks.previewLabelId.mockReturnValue(undefined)
+    tick()
+    expect(callbacks.positionLabels).toHaveBeenLastCalledWith([
+      expect.objectContaining({ id: 'b' }),
+    ])
+
+    pointer('pointerleave', 163)
+    tick()
+    expect(callbacks.positionLabels).toHaveBeenLastCalledWith([])
+  })
+
+  it('reveals region members from category focus with coarse input', async () => {
+    const { callbacks, camera, handle, pointer, tick } = await setup(true, true)
+    pointer('pointermove', 163, 'touch')
+    tick()
+    expect(callbacks.positionLabels).not.toHaveBeenCalled()
+    expect(handle.focusCategory('b')).toBe(true)
+    Object.defineProperty(camera, 'center', { value: { x: 146, y: 150 } })
+    tick()
+    expect(callbacks.positionLabels).toHaveBeenLastCalledWith([
+      expect.objectContaining({ id: 'a', active: false }),
+    ])
+  })
+})
 
 describe('category focus', () => {
   it('gives stars priority and only activates overview regions without a drag or pinch', async () => {
@@ -317,29 +362,26 @@ describe('map discovery results', () => {
   })
 
   it('drops filtered hits and hides or restores the current label using the same results', async () => {
-    const { callbacks, handle, pointer } = await setup()
+    const { callbacks, handle, pointer, tick } = await setup()
     handle.setSelection('b')
-    expect(callbacks.positionLabel).toHaveBeenLastCalledWith({
-      x: 200,
-      y: 150,
-      width: 400,
-      height: 300,
-    })
+    tick()
+    expect(callbacks.positionLabels).toHaveBeenLastCalledWith([
+      expect.objectContaining({ id: 'b', x: 213 }),
+    ])
     pointer('pointerdown', 200)
     handle.setMatchingIds(new Set(['a', 'c']))
-    expect(callbacks.positionLabel).toHaveBeenLastCalledWith(null)
+    tick()
+    expect(callbacks.positionLabels).toHaveBeenLastCalledWith([])
     pointer('pointerup', 200)
     pointer('pointerdown', 200)
     pointer('pointerup', 200)
     expect(callbacks.selectNode).not.toHaveBeenCalled()
 
     handle.setMatchingIds(new Set(['a', 'b', 'c']))
-    expect(callbacks.positionLabel).toHaveBeenLastCalledWith({
-      x: 200,
-      y: 150,
-      width: 400,
-      height: 300,
-    })
+    tick()
+    expect(callbacks.positionLabels).toHaveBeenLastCalledWith([
+      expect.objectContaining({ id: 'b', x: 213 }),
+    ])
     pointer('pointerdown', 200)
     pointer('pointerup', 200)
     expect(callbacks.selectNode).toHaveBeenCalledExactlyOnceWith(
@@ -469,18 +511,18 @@ describe('map focus', () => {
       const { camera, callbacks, handle } = await setup()
       handle.setSelection('a')
       handle.focusNode('a')
-      callbacks.positionLabel.mockClear()
+      callbacks.positionLabels.mockClear()
 
       camera.emit(eventName)
 
       expect(camera.plugins.remove).toHaveBeenCalledExactlyOnceWith('animate')
-      expect(callbacks.positionLabel).not.toHaveBeenCalled()
+      expect(callbacks.positionLabels).not.toHaveBeenCalled()
       expect(callbacks.selectNode).not.toHaveBeenCalled()
     },
   )
 
   it('cancels on selection, reset, and teardown, and resets to canonical bounds', async () => {
-    const { camera, callbacks, handle, abort } = await setup()
+    const { camera, callbacks, handle, abort, tick } = await setup()
     handle.setSelection('a')
     handle.focusNode('a')
     handle.setSelection('b')
@@ -493,12 +535,10 @@ describe('map focus', () => {
     expect(camera.plugins.remove).toHaveBeenCalledTimes(2)
     expect(camera.moveCenter).toHaveBeenLastCalledWith({ x: 200, y: 150 })
     expect(camera.setZoom).toHaveBeenLastCalledWith(initialZoom)
-    expect(callbacks.positionLabel).toHaveBeenLastCalledWith({
-      x: 200,
-      y: 150,
-      width: 400,
-      height: 300,
-    })
+    tick()
+    expect(callbacks.positionLabels).toHaveBeenLastCalledWith([
+      expect.objectContaining({ id: 'b', x: 213 }),
+    ])
 
     handle.focusNode('b')
     abort.abort()

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { createAtlasSceneModel } from './atlas/createAtlasSceneModel'
-import type { AtlasSceneSelection, NodeAnchor, NodeHoverTarget } from './atlas/mountAtlasScene'
+import type { MapLabel } from './atlas/mapLabels'
+import type { AtlasSceneSelection, NodeHoverTarget } from './atlas/mountAtlasScene'
 import CosmicSearch from './components/CosmicSearch.vue'
 import NebulaSky from './components/NebulaSky.vue'
 import RepositoryDetailsDialog from './components/RepositoryDetailsDialog.vue'
@@ -24,7 +25,7 @@ const lifetime = new AbortController()
 const model = shallowRef<ReturnType<typeof createAtlasSceneModel>>()
 const selectedRepositoryId = ref<string>()
 const focusedRepositoryId = ref<string>()
-const anchor = shallowRef<NodeAnchor | null>(null)
+const mapLabels = shallowRef<readonly MapLabel[]>([])
 const discoveryPanel = ref<InstanceType<typeof RepositoryDiscovery> | null>(null)
 const query = ref('')
 const filters = shallowRef(defaultDiscoveryFilters)
@@ -272,18 +273,13 @@ const mapSelectedId = computed(() => {
   const id = selectedRepositoryId.value ?? focusedRepositoryId.value
   return id && results.value?.matchingIds.has(id) ? id : undefined
 })
-const mapSelectedRepository = computed(() =>
-  mapSelectedId.value ? model.value?.catalog.getRepository(mapSelectedId.value) : undefined,
+const focusedMapLabel = computed(() =>
+  !selectedRepositoryId.value && mapLabels.value.some(({ id }) => id === focusedRepositoryId.value)
+    ? model.value?.catalog.getRepository(focusedRepositoryId.value ?? '')
+    : undefined,
 )
 
-watch(
-  mapSelectedId,
-  (id) => {
-    anchor.value = null
-    sceneSelection?.setSelection(id)
-  },
-  { flush: 'sync' },
-)
+watch(mapSelectedId, (id) => sceneSelection?.setSelection(id), { flush: 'sync' })
 
 function openRepository(id: string, opener?: HTMLElement) {
   if (!navigation || !model.value?.catalog.getRepository(id)) return
@@ -351,16 +347,13 @@ function revealSelectedRepository() {
   }
 }
 
-const labelStyle = computed(() => {
-  if (!anchor.value) return {}
-  const { x, y, width, height } = anchor.value
-  return {
-    '--anchor-x': `${x}px`,
-    '--anchor-y': `${y}px`,
-    '--canvas-width': `${width}px`,
-    '--canvas-height': `${height}px`,
-  }
-})
+const mapLabelUiSelector =
+  '.atlas-header, .atlas-hints, .atlas-camera-hints, .atlas-link-error, .cosmic-search, .repository-hover-card'
+
+function mapLabelUiElements() {
+  const atlas = mapRegion.value?.parentElement
+  return atlas ? Array.from(atlas.querySelectorAll(mapLabelUiSelector)) : []
+}
 
 function toggleStaticSky() {
   staticSky.value = !staticSky.value
@@ -409,9 +402,12 @@ onMounted(async () => {
         focusCategory() {
           focusedRepositoryId.value = undefined
         },
-        positionLabel(position) {
-          anchor.value = mapSelectedId.value ? position : null
+        positionLabels(labels) {
+          mapLabels.value = labels
         },
+        labelUiElements: mapLabelUiElements,
+        labelUiState: () => [searchOpen.value, hasSearchScope.value, Boolean(linkError.value)],
+        previewLabelId: () => visibleHover.value?.id,
         hoverNode: updateHover,
       },
       model.value.scene,
@@ -460,15 +456,20 @@ onBeforeUnmount(() => {
       :aria-describedby="status === 'ready' && !searchOpen ? 'atlas-map-hints' : undefined"
     >
       <div ref="canvasHost" class="atlas-canvas"></div>
-      <p
-        v-if="mapSelectedRepository && anchor"
-        class="atlas-node-label"
-        :class="{ 'atlas-node-label-below': anchor.y < 42 }"
-        :data-node-id="mapSelectedRepository.id"
-        :style="labelStyle"
-        role="status"
-      >
-        {{ mapSelectedRepository.owner }}/{{ mapSelectedRepository.name }}
+      <TransitionGroup name="atlas-label" tag="div" class="atlas-labels" aria-hidden="true">
+        <p
+          v-for="label in selectedRepositoryId ? [] : mapLabels"
+          :key="label.id"
+          class="atlas-node-label"
+          :class="{ 'atlas-node-label--active': label.active }"
+          :data-node-id="label.id"
+          :style="{ left: `${label.x}px`, top: `${label.y}px`, width: `${label.width}px` }"
+        >
+          {{ label.name }}
+        </p>
+      </TransitionGroup>
+      <p v-if="focusedMapLabel" class="atlas-label-announcement" role="status">
+        {{ focusedMapLabel.owner }}/{{ focusedMapLabel.name }}
       </p>
       <p v-if="status === 'loading'" class="atlas-status" role="status">Loading the map…</p>
       <p v-else-if="status === 'empty'" class="atlas-status" role="status">
@@ -799,40 +800,66 @@ body {
   cursor: grabbing;
 }
 
-.atlas-node-label {
-  --label-offset: calc(-100% - 0.75rem);
+.atlas-labels {
   position: absolute;
-  top: var(--anchor-y);
-  left: var(--anchor-x);
-  box-sizing: border-box;
-  inline-size: max-content;
-  max-inline-size: calc(100% - 8px);
-  margin: 0;
-  padding: 0.35rem 0.6rem;
-  border: 1px solid #ff006e58;
-  border-radius: 0.375rem;
-  background: #10152beb;
-  color: #eaf3ff;
-  font-family: var(--atlas-hud-font);
-  font-size: 0.76rem;
-  overflow-wrap: anywhere;
+  inset: 0;
   pointer-events: none;
-  transform: translate(
-    clamp(
-      calc(4px - var(--anchor-x)),
-      -50%,
-      calc(var(--canvas-width) - var(--anchor-x) - 100% - 4px)
-    ),
-    clamp(
-      calc(4px - var(--anchor-y)),
-      var(--label-offset),
-      calc(var(--canvas-height) - var(--anchor-y) - 100% - 4px)
-    )
-  );
 }
 
-.atlas-node-label-below {
-  --label-offset: 0.75rem;
+.atlas-node-label {
+  position: absolute;
+  box-sizing: border-box;
+  overflow: hidden;
+  margin: 0;
+  padding-inline: 2px;
+  color: #d3deec;
+  font:
+    500 13px/19px system-ui,
+    sans-serif;
+  text-overflow: ellipsis;
+  text-shadow:
+    0 1px 3px #050611,
+    0 0 7px #050611;
+  white-space: nowrap;
+}
+
+.atlas-node-label--active {
+  color: #f1f8ff;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.atlas-label-enter-active {
+  transition:
+    opacity 130ms ease-out,
+    translate 130ms ease-out;
+}
+
+.atlas-label-leave-active {
+  transition:
+    opacity 110ms ease-in,
+    translate 110ms ease-in;
+}
+
+.atlas-label-enter-from,
+.atlas-label-leave-to {
+  opacity: 0;
+  translate: 0 3px;
+}
+
+.atlas-label-announcement {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .atlas-label-enter-active,
+  .atlas-label-leave-active {
+    transition: none;
+  }
 }
 
 .atlas-status {
