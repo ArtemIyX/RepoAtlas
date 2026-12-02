@@ -20,6 +20,7 @@ import {
   readContentPolicy,
   readmeLimit,
   readmePolicyHash,
+  readmeLicenseMatches,
   sha256,
 } from './repository-content-model.ts'
 import type { CachedEntry, ContentPolicy, ContentTarget } from './repository-content-model.ts'
@@ -60,7 +61,7 @@ export function cookRepositories(
       if (
         commit &&
         approved?.readme &&
-        entry.githubLicense === approved.readme.license &&
+        readmeLicenseMatches(readme, approved.readme, entry.githubLicense) &&
         approved.readme.paths.includes(path) &&
         /\.(?:md|markdown)$/i.test(path) &&
         policyHash === readmePolicyHash(approved.readme) &&

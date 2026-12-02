@@ -218,6 +218,56 @@ describe('repository content', () => {
     ).toBe(0)
   })
 
+  it('uses a verified pinned license and README when GitHub has no SPDX match', async () => {
+    const pinnedReadme = {
+      ...readme,
+      pinned: {
+        commit,
+        path: 'docs/README.md',
+        licensePath: 'LICENSE',
+        licenseSha256: sha256(license),
+      },
+    }
+    const approved: ContentPolicy = { [metadata.slug]: { readme: pinnedReadme } }
+    const base = `https://raw.githubusercontent.com/example/atlas/${commit}/`
+    const fetcher: typeof fetch = async (input) => {
+      const address = String(input)
+      if (address.startsWith('https://api.github.com/')) {
+        return new Response(null, { status: 403, headers: { 'x-ratelimit-remaining': '0' } })
+      }
+      if (address === base + 'docs/README.md') return new Response(markdown)
+      if (address === base + 'LICENSE') return new Response(license)
+      throw new Error('Unexpected refresh request: ' + address)
+    }
+    const sourceOnly = {
+      ...cached,
+      githubLicense: 'NOASSERTION',
+      readme: { ref: 'main', path: 'docs/README.md' },
+    }
+    const github = createGitHubClient({ fetcher })
+    const entries = await refreshRepositories([target], approved, [sourceOnly], github)
+    const result = entries[0]!
+    expect(result.readme?.markdown).toBe(markdown)
+    expect(cookRepositories([target], approved, entries).files.size).toBe(1)
+    expect(
+      cookRepositories([target], approved, [
+        {
+          ...result,
+          readme: { ...result.readme!, notices: [{ path: 'LICENSE', text: 'Changed' }] },
+        },
+      ]).files.size,
+    ).toBe(0)
+    const rejected = await github.readme(
+      metadata,
+      {
+        ...pinnedReadme,
+        pinned: { ...pinnedReadme.pinned, licenseSha256: sha256('Changed') },
+      },
+      'NOASSERTION',
+    )
+    expect(rejected).toEqual({ commit, path: 'docs/README.md' })
+  })
+
   it('refreshes pinned public files and only mirrors the verified approved cover', async () => {
     const requests: string[] = []
     const fetcher: typeof fetch = async (input, init) => {

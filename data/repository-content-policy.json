@@ -159,5 +159,25 @@
       "paths": ["README.md"],
       "notices": ["LICENSE"]
     }
+  },
+  "wolfpld/tracy": {
+    "readme": {
+      "license": "BSD-3-Clause",
+      "paths": ["README.md"],
+      "notices": ["LICENSE"],
+      "pinned": {
+        "commit": "9b36c7efb549c5c513debf71e587fd494cd2ff42",
+        "path": "README.md",
+        "licensePath": "LICENSE",
+        "licenseSha256": "27ab6b51e57f7e263a6e953d9c8984cd26e69d2f7606bde81e4b3048acf30732"
+      }
+    },
+    "cover": {
+      "mode": "reference",
+      "url": "https://repository-images.githubusercontent.com/248058818/dbb4d679-aa73-4b7d-bdcd-0f9350eef2a6",
+      "sha256": "f498aa18fe2847b5bad18876271eea7b4031005d580344c0a54c758fa1b21ce7",
+      "permission": "Source-hosted link preview published by the upstream repository at https://github.com/wolfpld/tracy.",
+      "alt": "Tracy Profiler social preview"
+    }
   }
 }

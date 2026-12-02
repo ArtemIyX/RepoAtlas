@@ -10,6 +10,7 @@ import {
   noticeLimit,
   readmeLimit,
   readmePolicyHash,
+  readmeLicenseMatches,
   sha256,
 } from './repository-content-model.ts'
 import type {
@@ -303,35 +304,45 @@ export function createGitHubClient({
     githubLicense: string | null | undefined,
     previous?: CachedReadme,
   ) {
-    if (githubLicense !== approved.license) return readmeSource(metadata)
+    const pinned = approved.pinned
+    if (!pinned && githubLicense !== approved.license) return readmeSource(metadata)
     const repo = `${api}/repos/${metadata.slug}`
-    const revision = await request(`${repo}/commits/${encodeURIComponent(metadata.defaultBranch)}`)
-    if (revision.status === 404) {
-      await revision.body?.cancel()
-      return undefined
+    let commit = pinned?.commit
+    if (!commit) {
+      const revision = await request(
+        `${repo}/commits/${encodeURIComponent(metadata.defaultBranch)}`,
+      )
+      if (revision.status === 404) {
+        await revision.body?.cancel()
+        return undefined
+      }
+      if (!revision.ok) {
+        await revision.body?.cancel()
+        throw new RequestFailure('default branch moved')
+      }
+      commit = (await parseJson(revision, shaResponse)).sha
     }
-    if (!revision.ok) {
-      await revision.body?.cancel()
-      throw new RequestFailure('default branch moved')
-    }
-    const { sha: commit } = await parseJson(revision, shaResponse)
     const policyHash = readmePolicyHash(approved)
     if (
       previous?.commit === commit &&
       previous.selectionVerified &&
       previous.policyHash === policyHash &&
-      previous.markdown
+      previous.markdown &&
+      readmeLicenseMatches(previous, approved, githubLicense)
     ) {
       return previous
     }
 
-    const document = await request(`${repo}/readme?ref=${commit}`)
-    if (!document.ok) {
-      await document.body?.cancel()
-      if (document.status === 404) return undefined
-      throw new RequestFailure('README moved')
+    let path = pinned?.path
+    if (!path) {
+      const document = await request(`${repo}/readme?ref=${commit}`)
+      if (!document.ok) {
+        await document.body?.cancel()
+        if (document.status === 404) return undefined
+        throw new RequestFailure('README moved')
+      }
+      path = (await parseJson(document, fileIdentity)).path
     }
-    const { path } = await parseJson(document, fileIdentity)
     const source: CachedReadme = { commit, path }
     if (!approved.paths.includes(path) || !/\.(?:md|markdown)$/i.test(path)) return source
     const markdown = await pinnedText(metadata.slug, commit, path, readmeLimit)
@@ -346,6 +357,7 @@ export function createGitHubClient({
       if (!text?.trim()) return source
       notices.push({ path: notice, text })
     }
+    if (!readmeLicenseMatches({ ...source, notices }, approved, githubLicense)) return source
     return {
       ...source,
       selectionVerified: true,

@@ -8,6 +8,7 @@ import {
   contentTargets,
   policyFor,
   readmePolicyHash,
+  readmeLicenseMatches,
   readContentCache,
   readContentPolicy,
 } from './repository-content-model.ts'
@@ -28,7 +29,7 @@ function retainReadme(entry: CachedEntry, approved: ReadmePolicy | undefined) {
   if (
     !previous?.markdown ||
     (approved &&
-      entry.githubLicense === approved.license &&
+      readmeLicenseMatches(previous, approved, entry.githubLicense) &&
       previous.policyHash === readmePolicyHash(approved))
   )
     return previous
@@ -78,14 +79,17 @@ export async function refreshRepositories(
         }
       } catch (error) {
         reportFailure(target, 'metadata', error)
-        if (existing) {
+        if (!existing) continue
+        if (!approved?.readme?.pinned) {
           const retainedReadme = retainReadme(existing, approved?.readme)
           next.set(
             target.id,
             retainedReadme === existing.readme ? existing : { ...existing, readme: retainedReadme },
           )
+          continue
         }
-        continue
+        // Pinned public files can be verified without the GitHub API.
+        record = { ...existing }
       }
 
       record.readme = retainReadme(record, approved?.readme)

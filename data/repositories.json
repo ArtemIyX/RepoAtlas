@@ -192,6 +192,22 @@
     "archived": false
   },
   {
+    "id": "tracy",
+    "owner": "wolfpld",
+    "name": "tracy",
+    "url": "https://github.com/wolfpld/tracy",
+    "description": "Real-time frame and sampling profiler for games and other applications.",
+    "purpose": "Inspect CPU and GPU timings, frame latency, and memory allocations.",
+    "aliases": ["Tracy Profiler"],
+    "tags": ["Profiling", "Performance"],
+    "primaryCategoryId": "tooling",
+    "secondaryCategoryIds": ["quality"],
+    "origin": "external",
+    "starred": false,
+    "featured": false,
+    "archived": false
+  },
+  {
     "id": "vitest",
     "owner": "vitest-dev",
     "name": "vitest",

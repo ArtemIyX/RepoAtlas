@@ -32,11 +32,24 @@ const pathSchema = z
 const approvedCoverUrl = githubCoverRepositoryId
 export { approvedCoverUrl }
 
-const readmePolicySchema = z.strictObject({
-  license: z.enum(['Apache-2.0', 'MIT', 'BSD-2-Clause', 'BSD-3-Clause', 'ISC']),
-  paths: z.array(pathSchema).min(1).max(8),
-  notices: z.array(pathSchema).min(1).max(8),
-})
+const readmePolicySchema = z
+  .strictObject({
+    license: z.enum(['Apache-2.0', 'MIT', 'BSD-2-Clause', 'BSD-3-Clause', 'ISC']),
+    paths: z.array(pathSchema).min(1).max(8),
+    notices: z.array(pathSchema).min(1).max(8),
+    pinned: z
+      .strictObject({
+        commit: commitSchema,
+        path: pathSchema,
+        licensePath: pathSchema,
+        licenseSha256: digestSchema,
+      })
+      .optional(),
+  })
+  .refine(
+    ({ pinned, paths, notices }) =>
+      !pinned || (paths.includes(pinned.path) && notices.includes(pinned.licensePath)),
+  )
 const coverPolicySchema = z.strictObject({
   mode: z.literal('reference').optional(),
   url: z.string().refine((value) => approvedCoverUrl(value) !== undefined),
@@ -111,7 +124,30 @@ export function sha256(value: string | Uint8Array): string {
 }
 
 export function readmePolicyHash(policy: ReadmePolicy): string {
-  return sha256(JSON.stringify([policy.license, policy.paths, policy.notices]))
+  return sha256(
+    JSON.stringify([
+      policy.license,
+      policy.paths,
+      policy.notices,
+      ...(policy.pinned ? [policy.pinned] : []),
+    ]),
+  )
+}
+
+export function readmeLicenseMatches(
+  readme: CachedReadme,
+  policy: ReadmePolicy,
+  githubLicense: CachedEntry['githubLicense'],
+): boolean {
+  const pinned = policy.pinned
+  if (!pinned) return githubLicense === policy.license
+  const notice = readme.notices?.find(({ path }) => path === pinned.licensePath)
+  return (
+    readme.commit === pinned.commit &&
+    readme.path === pinned.path &&
+    notice !== undefined &&
+    sha256(notice.text) === pinned.licenseSha256
+  )
 }
 
 export function encodeRepositoryPath(path: string): string {
