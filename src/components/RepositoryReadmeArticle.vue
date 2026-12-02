@@ -79,7 +79,7 @@ function followAnchor(event: MouseEvent) {
 <style scoped>
 .repository-readme {
   min-inline-size: 0;
-  color: #d3dae2;
+  color: var(--dialog-muted);
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
@@ -89,7 +89,7 @@ function followAnchor(event: MouseEvent) {
   text-underline-offset: 3px;
 }
 
-.repository-readme :deep(:focus-visible) {
+.repository-readme :deep(:is([tabindex], a, summary):focus-visible) {
   outline: 2px solid var(--dialog-focus);
   outline-offset: -2px;
 }
@@ -133,7 +133,8 @@ function followAnchor(event: MouseEvent) {
 
 .repository-readme__content :deep(:not(pre) > code) {
   padding: 0.12em 0.27em;
-  background: #232a34;
+  border-radius: 0.2rem;
+  background: var(--dialog-inset);
 }
 
 .repository-readme__content :deep(pre),
@@ -143,7 +144,8 @@ function followAnchor(event: MouseEvent) {
   padding: 12px;
   overflow-x: auto;
   border: 1px solid var(--dialog-border);
-  background: #1c222b;
+  border-radius: 0.45rem;
+  background: var(--dialog-inset);
   tab-size: 2;
 }
 

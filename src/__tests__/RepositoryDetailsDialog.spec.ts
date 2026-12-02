@@ -84,8 +84,8 @@ describe('repository detail panel', () => {
       tags: [' alpha ', 'ALPHA', 'Beta', 'gamma', 'delta', 'epsilon', 'zeta'],
     })
 
-    expect(panel.get('.repository-dialog__owner').text()).toBe('demo')
-    expect(panel.get('h2 button').text()).toBe('tool')
+    expect(panel.get('.repository-card-identity__star').attributes('aria-hidden')).toBe('true')
+    expect(panel.get('h2 button').text()).toBe('demo/tool')
     expect(panel.get('h2 button').attributes('title')).toBe('Copy GitHub link')
     expect(panel.get('.repository-dialog__description').text()).toBe(repo.description)
     expect(panel.find('[aria-label="Topics"]').exists()).toBe(false)
@@ -143,11 +143,13 @@ describe('repository detail panel', () => {
     const panel = open(repo, profile)
     const path = location.href
     expect(panel.get('.repository-dialog__preview').text()).toContain('Learn the basics')
+    expect(panel.find('.repository-dialog__preview h3').exists()).toBe(false)
     expect(panel.find('#atlas-readme-title').exists()).toBe(false)
     expect(fetch).not.toHaveBeenCalled()
 
     const body = panel.get<HTMLElement>('.repository-dialog__body').element
     body.scrollTop = 42
+    const identity = panel.get('#atlas-repository-title').element
     const action = panel.get('.repository-dialog__preview button')
     await action.trigger('click')
     await flushPromises()
@@ -157,6 +159,9 @@ describe('repository detail panel', () => {
       signal: expect.any(AbortSignal),
     })
     expect(document.activeElement).toBe(panel.get('#atlas-readme-title').element)
+    expect(panel.get('#atlas-repository-title').element).toBe(identity)
+    expect(panel.find('.repository-dialog__preview').exists()).toBe(false)
+    expect(body.scrollTop).toBe(0)
     expect(panel.get('.repository-readme__table-scroll table').text()).toBe('Cell')
     expect(panel.get('pre[tabindex="0"]').text()).toBe('npm test')
     expect(panel.get('.repository-readme__notices').text()).toContain('License text')
@@ -167,13 +172,15 @@ describe('repository detail panel', () => {
     await panel.get('a[href="#unknown"]').trigger('click')
     expect(location.href).toBe(path)
 
-    await panel.get('.repository-dialog__utility .repository-dialog__text-action').trigger('click')
+    const back = panel.get('.repository-dialog__profile-header .repository-dialog__text-action')
+    expect(back.text()).toBe('Back to summary')
+    await back.trigger('click')
     expect(panel.find('#atlas-readme-title').exists()).toBe(false)
     expect(document.activeElement).toBe(panel.get('.repository-dialog__preview button').element)
     expect(body.scrollTop).toBe(42)
     expect(panel.emitted('close')).toBeUndefined()
-    await panel.get('[aria-label="Close repository details"]').trigger('click')
-    expect(panel.emitted('close')).toHaveLength(1)
+    expect(panel.find('[aria-label="Close repository details"]').exists()).toBe(false)
+    expect(panel.get('h2 button').text()).toBe('upstream/project')
     panel.unmount()
   })
 

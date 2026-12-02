@@ -225,7 +225,7 @@ describe('RepoAtlas', () => {
     expect(wrapper.get('.repository-dialog h2').attributes('aria-label')).toBe('vitejs/vite')
     expect(focusNode).not.toHaveBeenCalled()
 
-    await wrapper.get('.repository-dialog header button').trigger('click')
+    await wrapper.get('.repository-dialog h2').trigger('keydown', { key: 'Escape' })
     await input.trigger('keydown', { key: 'Escape' })
     expect(wrapper.find('#cosmic-search-input').exists()).toBe(false)
     expect(document.activeElement).toBe(map.element)
@@ -328,7 +328,7 @@ describe('RepoAtlas', () => {
     expect(wrapper.get('.repository-hover-card').text()).toContain('vitejs/vite')
 
     hover(null)
-    await vi.advanceTimersByTimeAsync(50)
+    await vi.advanceTimersByTimeAsync(140)
     await wrapper.get('.repository-hover-card').trigger('pointerenter', { pointerType: 'mouse' })
     await vi.advanceTimersByTimeAsync(125)
     expect(wrapper.get('.repository-hover-card').text()).toContain('vitejs/vite')
@@ -539,7 +539,8 @@ describe('RepoAtlas', () => {
     expect(link.attributes('rel')).toBe('noopener noreferrer')
     expect(document.activeElement).toBe(title.element)
 
-    await dialog.get('header button').trigger('click')
+    expect(dialog.find('[aria-label="Close repository details"]').exists()).toBe(false)
+    await title.trigger('keydown', { key: 'Escape' })
     await flushPromises()
     expect(setSelection).toHaveBeenLastCalledWith(undefined)
     expect(setPinnedRepository).toHaveBeenLastCalledWith(undefined)
@@ -676,6 +677,10 @@ describe('RepoAtlas', () => {
       'https://github.com/vuejs/core',
     )
     expect(setSelection).not.toHaveBeenCalled()
+    await wrapper.get('.repository-dialog__summary').trigger('click')
+    expect(wrapper.find('.repository-dialog').exists()).toBe(true)
+    await wrapper.get('.atlas').trigger('click')
+    expect(wrapper.find('.repository-dialog').exists()).toBe(false)
     wrapper.unmount()
   })
 
@@ -785,7 +790,8 @@ describe('RepoAtlas', () => {
     expect(focusNode).not.toHaveBeenCalled()
     const historyLength = window.history.length
 
-    await wrapper.get('.repository-dialog header button').trigger('click')
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await wrapper.vm.$nextTick()
     expect(window.location.pathname).toBe('/RepoAtlas/')
     expect(window.location.hash).toBe('')
     expect(window.history.length).toBe(historyLength)

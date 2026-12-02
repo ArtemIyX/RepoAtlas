@@ -141,7 +141,7 @@ function schedulePreviewExit() {
   if (!pointerOnCard) {
     previewTimer = setTimeout(() => {
       visibleHover.value = null
-    }, 100)
+    }, 180)
   }
 }
 
@@ -332,6 +332,15 @@ function closeRepository() {
   navigation?.close()
 }
 
+function onFallbackClick(event: MouseEvent) {
+  if (status.value !== 'renderer-error' || !selectedRepositoryId.value) return
+  const target = event.target
+  if (!(target instanceof Element)) return
+  if (target.closest('.repository-hover-card, a, button, input, textarea, select, summary, label'))
+    return
+  closeRepository()
+}
+
 function selectFromList(id: string, opener: HTMLElement) {
   if (results.value?.matchingIds.has(id)) openRepository(id, opener)
 }
@@ -467,7 +476,11 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <main class="atlas" :class="{ 'atlas--fallback': status === 'renderer-error' }">
+  <main
+    class="atlas"
+    :class="{ 'atlas--fallback': status === 'renderer-error' }"
+    @click="onFallbackClick"
+  >
     <NebulaSky :enabled="canSwitchSky && !staticSky" />
     <header class="atlas-header">
       <h1>{{ model?.title ?? 'RepoAtlas' }}</h1>
@@ -591,7 +604,6 @@ onBeforeUnmount(() => {
       :outside-results="mapSelectedId === undefined"
       @enter="enterPreview"
       @leave="leavePreview"
-      @close="closeRepository"
       @reveal="revealSelectedRepository"
     />
   </main>

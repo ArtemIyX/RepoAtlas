@@ -4,6 +4,7 @@ import type { NodeAnchor } from '../atlas/mountAtlasScene'
 import type { CatalogRepository } from '../domain/catalog'
 import type { RepositoryContent } from '../domain/repositoryContentTypes'
 import { repositoryProfile } from '../domain/repositoryProfile'
+import RepositoryCardIdentity from './RepositoryCardIdentity.vue'
 import RepositoryDetailsDialog from './RepositoryDetailsDialog.vue'
 
 const props = defineProps<{
@@ -14,7 +15,7 @@ const props = defineProps<{
   pinned?: boolean
   outsideResults?: boolean
 }>()
-const emit = defineEmits<{ enter: []; leave: []; close: []; reveal: [] }>()
+const emit = defineEmits<{ enter: []; leave: []; reveal: [] }>()
 
 const card = ref<HTMLElement | null>(null)
 const cardSize = ref({ width: 336, height: 156 })
@@ -57,15 +58,17 @@ const placement = computed(() => {
     width - sideInset * 2,
   )
   const cardHeight = Math.min(cardSize.value.height, height - topInset - bottomInset)
-  const gap = 16
+  const gap = 42
   const rightSpace = width - sideInset - x
   const leftSpace = x - sideInset
   let left: number
   let top: number
 
-  if (Math.max(rightSpace, leftSpace) >= cardWidth + gap) {
-    left = rightSpace >= cardWidth + gap ? x + gap : x - gap - cardWidth
-    top = y - Math.min(38, cardHeight / 3)
+  const beside = Math.max(rightSpace, leftSpace) >= cardWidth + gap
+  if (beside) {
+    left =
+      rightSpace >= cardWidth + gap ? x + Math.min(64, rightSpace - cardWidth) : x - gap - cardWidth
+    top = y - 54
   } else {
     left = x - cardWidth / 2
     const above = y - topInset
@@ -75,8 +78,8 @@ const placement = computed(() => {
 
   left = clamp(left, sideInset, width - sideInset - cardWidth)
   top = clamp(top, topInset, height - bottomInset - cardHeight)
-  const attachX = clamp(x - left, 0, cardWidth)
-  const attachY = clamp(y - top, 0, cardHeight)
+  const attachX = beside ? (left > x ? 0 : cardWidth) : clamp(x - left, 12, cardWidth - 12)
+  const attachY = beside ? clamp(y - top - 28, 12, cardHeight - 12) : top > y ? 0 : cardHeight
   const dx = left + attachX - x
   const dy = top + attachY - y
 
@@ -117,16 +120,12 @@ const placement = computed(() => {
           :repository="repository"
           :profile="profile"
           :outside-results="outsideResults"
-          @close="emit('close')"
           @reveal="emit('reveal')"
         />
         <div v-else role="tooltip">
-          <header class="repository-hover-card__header">
-            <span class="repository-hover-card__star" aria-hidden="true"></span>
-            <div class="repository-hover-card__identity">
-              <p class="repository-hover-card__title">{{ display.slug }}</p>
-            </div>
-          </header>
+          <RepositoryCardIdentity>
+            <p class="repository-hover-card__title">{{ display.slug }}</p>
+          </RepositoryCardIdentity>
           <p v-if="display.description" class="repository-hover-card__copy">
             {{ display.description }}
           </p>
@@ -153,7 +152,11 @@ const placement = computed(() => {
   left: var(--preview-star-x);
   width: var(--preview-line-length);
   height: 1px;
-  background: color-mix(in srgb, var(--preview-accent) 70%, transparent);
+  background: linear-gradient(
+    90deg,
+    var(--preview-accent),
+    color-mix(in srgb, var(--preview-accent) 60%, transparent)
+  );
   box-shadow: 0 0 8px color-mix(in srgb, var(--preview-accent) 55%, transparent);
   transform: rotate(var(--preview-line-angle));
   transform-origin: left center;
@@ -166,12 +169,14 @@ const placement = computed(() => {
   box-sizing: border-box;
   width: min(21rem, var(--preview-max-width));
   max-height: var(--preview-max-height);
-  overflow: hidden;
+  overflow: clip;
   padding: clamp(0.75rem, 3vw, 1rem);
   border: 1px solid color-mix(in srgb, var(--preview-accent) 56%, #16243c);
   border-radius: 0.875rem;
   color: #eaf3ff;
-  background: linear-gradient(140deg, #162139f5, #080f1ef5);
+  --preview-surface: linear-gradient(140deg, #162139, #080f1e);
+  isolation: isolate;
+  background: var(--preview-surface);
   box-shadow:
     0 0 24px color-mix(in srgb, var(--preview-accent) 12%, transparent),
     0 12px 30px #030510bf;
@@ -183,6 +188,31 @@ const placement = computed(() => {
     width 200ms ease-out,
     max-height 200ms ease-out,
     transform 200ms ease-out;
+}
+
+.repository-hover-card::before {
+  position: absolute;
+  z-index: -1;
+  inset: -18%;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse at 22% 12%,
+    color-mix(in srgb, var(--preview-accent) 19%, transparent),
+    transparent 54%
+  );
+  animation: repository-card-glow 9s ease-in-out infinite alternate;
+  content: '';
+}
+
+@keyframes repository-card-glow {
+  from {
+    opacity: 0.36;
+    transform: translate(-2%, -2%);
+  }
+  to {
+    opacity: 0.76;
+    transform: translate(4%, 4%);
+  }
 }
 
 .repository-preview:not([data-card-mode='preview']) .repository-hover-card {
@@ -214,40 +244,6 @@ const placement = computed(() => {
   .repository-preview:not([data-card-mode='preview']) .repository-preview__tether {
     display: none;
   }
-}
-
-.repository-hover-card__header {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.75rem;
-}
-
-.repository-hover-card__identity {
-  min-width: 0;
-}
-
-.repository-hover-card__star {
-  display: grid;
-  flex: 0 0 2.25rem;
-  place-items: center;
-  aspect-ratio: 1;
-  isolation: isolate;
-  border: 1px solid color-mix(in srgb, var(--preview-accent) 44%, transparent);
-  border-radius: 0.6rem;
-  background: radial-gradient(
-    circle,
-    color-mix(in srgb, var(--preview-accent) 26%, transparent),
-    transparent 70%
-  );
-}
-
-.repository-hover-card__star::before {
-  width: 0.55rem;
-  aspect-ratio: 1;
-  border-radius: 100%;
-  background: radial-gradient(circle at 40% 40%, white 0%, var(--preview-accent) 76%);
-  box-shadow: 0 0 12px var(--preview-accent);
-  content: '';
 }
 
 .repository-hover-card
@@ -335,6 +331,11 @@ const placement = computed(() => {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .repository-hover-card::before {
+    opacity: 0.5;
+    animation: none;
+  }
+
   .repository-hover-card,
   .star-preview-enter-active,
   .star-preview-leave-active,

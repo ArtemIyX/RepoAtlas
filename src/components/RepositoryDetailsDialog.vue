@@ -9,6 +9,7 @@ import {
   type RepositoryContent,
   type RepositoryReadmeAsset,
 } from '../domain/repositoryContent'
+import RepositoryCardIdentity from './RepositoryCardIdentity.vue'
 import RepositoryReadmeArticle from './RepositoryReadmeArticle.vue'
 
 const props = defineProps<{
@@ -16,10 +17,10 @@ const props = defineProps<{
   profile?: RepositoryContent
   outsideResults?: boolean
 }>()
-const emit = defineEmits<{ close: []; reveal: [] }>()
+const emit = defineEmits<{ reveal: [] }>()
 const heading = ref<HTMLHeadingElement | null>(null)
+const dialog = ref<HTMLElement | null>(null)
 const scrollBody = ref<HTMLElement | null>(null)
-const profileHeader = ref<HTMLElement | null>(null)
 const openReaderButton = ref<HTMLButtonElement | null>(null)
 const readerHeading = ref<HTMLHeadingElement | null>(null)
 const manualCopyInput = ref<HTMLInputElement | null>(null)
@@ -28,8 +29,8 @@ const reader = shallowRef<
   { phase: 'loading' | 'failed' } | { phase: 'ready'; asset: RepositoryReadmeAsset }
 >()
 let readerRequest: AbortController | undefined
-let profileResize: ResizeObserver | undefined
 let summaryScroll = 0
+let readerResize: Animation | undefined
 const copyState = ref<'idle' | 'copied' | 'manual'>('idle')
 let copyVersion = 0
 let copyTimer: ReturnType<typeof setTimeout> | undefined
@@ -86,24 +87,39 @@ async function copyGitHubLink(event: MouseEvent) {
   manualCopyInput.value?.select()
 }
 
-function measureProfileHeader() {
-  const height = profileHeader.value?.getBoundingClientRect().height ?? 0
-  scrollBody.value?.style.setProperty('--repository-identity-height', `${height}px`)
-}
-
 function focusReaderTarget(target: HTMLElement) {
   target.focus({ preventScroll: true })
   const scroller = scrollBody.value
   if (!scroller) return
   const top = target.getBoundingClientRect().top - scroller.getBoundingClientRect().top
-  const headerHeight = profileHeader.value?.getBoundingClientRect().height ?? 0
-  scroller.scrollTop += top - headerHeight - 12
+  scroller.scrollTop += top - 12
 }
 
 function resetReader() {
   readerRequest?.abort()
   readerRequest = undefined
+  readerResize?.cancel()
+  readerResize = undefined
   reader.value = undefined
+}
+
+function animateReaderResize(previousHeight: number) {
+  readerResize?.cancel()
+  const element = dialog.value
+  if (
+    !element?.animate ||
+    !previousHeight ||
+    window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  ) {
+    return
+  }
+
+  const height = element.offsetHeight
+  if (previousHeight === height) return
+  readerResize = element.animate(
+    [{ blockSize: `${previousHeight}px` }, { blockSize: `${height}px` }],
+    { duration: 200, easing: 'ease-out' },
+  )
 }
 
 async function openReader() {
@@ -111,6 +127,7 @@ async function openReader() {
   const url = readmeUrl.value
   if (!source || !url || reader.value) return
 
+  const previousHeight = dialog.value?.offsetHeight ?? 0
   summaryScroll = scrollBody.value?.scrollTop ?? 0
   const request = new AbortController()
   readerRequest = request
@@ -118,7 +135,9 @@ async function openReader() {
 
   void nextTick(() => {
     if (!request.signal.aborted && readerHeading.value) {
-      focusReaderTarget(readerHeading.value)
+      animateReaderResize(previousHeight)
+      if (scrollBody.value) scrollBody.value.scrollTop = 0
+      readerHeading.value.focus({ preventScroll: true })
     }
   })
 
@@ -140,11 +159,13 @@ async function openReader() {
 
 async function returnToSummary() {
   const id = props.repository.id
+  const previousHeight = dialog.value?.offsetHeight ?? 0
   resetReader()
   await nextTick()
   if (reader.value || props.repository.id !== id) return
   if (scrollBody.value) scrollBody.value.scrollTop = summaryScroll
   openReaderButton.value?.focus({ preventScroll: true })
+  animateReaderResize(previousHeight)
 }
 
 function focusHeading() {
@@ -152,14 +173,7 @@ function focusHeading() {
   heading.value?.focus({ preventScroll: true })
 }
 
-onMounted(() => {
-  focusHeading()
-  measureProfileHeader()
-  if (typeof ResizeObserver !== 'undefined' && profileHeader.value) {
-    profileResize = new ResizeObserver(measureProfileHeader)
-    profileResize.observe(profileHeader.value)
-  }
-})
+onMounted(focusHeading)
 
 watch([() => props.repository.id, repositoryUrl], resetCopyFeedback, { flush: 'sync' })
 watch([() => props.repository.id, readmeUrl, () => readme.value?.sourceUrl], resetReader, {
@@ -180,56 +194,18 @@ watch(
 onBeforeUnmount(() => {
   resetCopyFeedback()
   resetReader()
-  profileResize?.disconnect()
 })
 </script>
 
 <template>
   <section
+    ref="dialog"
     class="repository-dialog"
     :class="{ 'repository-dialog--reading': reader }"
     aria-labelledby="atlas-repository-title"
   >
-    <header class="repository-dialog__utility">
-      <button
-        v-if="reader"
-        type="button"
-        class="repository-dialog__text-action"
-        @click="returnToSummary"
-      >
-        Back to summary
-      </button>
-      <button
-        type="button"
-        class="repository-dialog__icon"
-        aria-label="Close repository details"
-        title="Close"
-        @click="emit('close')"
-      >
-        <svg
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.6"
-          aria-hidden="true"
-        >
-          <path d="m6 6 12 12M18 6 6 18" />
-        </svg>
-      </button>
-    </header>
-
-    <div ref="scrollBody" class="repository-dialog__body">
-      <img
-        v-if="coverUrl && !failedCover"
-        :key="coverUrl"
-        class="repository-dialog__cover"
-        :src="coverUrl"
-        :alt="profile?.cover?.alt ?? ''"
-        referrerpolicy="no-referrer"
-        @error="failedCover = true"
-      />
-      <div ref="profileHeader" class="repository-dialog__profile-header">
-        <p class="repository-dialog__owner">{{ display.owner }}</p>
+    <div class="repository-dialog__profile-header">
+      <RepositoryCardIdentity>
         <div class="repository-dialog__identity">
           <h2 id="atlas-repository-title" ref="heading" :aria-label="display.slug" tabindex="-1">
             <button
@@ -239,7 +215,7 @@ onBeforeUnmount(() => {
               title="Copy GitHub link"
               @click="copyGitHubLink"
             >
-              <span>{{ display.name }}</span>
+              <span>{{ display.slug }}</span>
               <svg
                 viewBox="0 0 24 24"
                 fill="none"
@@ -271,49 +247,71 @@ onBeforeUnmount(() => {
             copyState === 'copied' ? 'Saved to clipboard' : ''
           }}</span>
         </div>
+      </RepositoryCardIdentity>
 
-        <label v-if="copyState === 'manual'" class="repository-dialog__manual-copy">
-          Select and copy the link
-          <input ref="manualCopyInput" :value="repositoryUrl" type="url" readonly />
-        </label>
-      </div>
+      <label v-if="copyState === 'manual'" class="repository-dialog__manual-copy">
+        Select and copy the link
+        <input ref="manualCopyInput" :value="repositoryUrl" type="url" readonly />
+      </label>
 
-      <div class="repository-dialog__summary">
-        <p v-if="description" class="repository-dialog__description">{{ description }}</p>
-        <ul v-if="display.topics.length" class="repository-dialog__topics" aria-label="Topics">
-          <li v-for="topic in display.topics" :key="topic">{{ topic }}</li>
-        </ul>
-        <p v-if="outsideResults" class="repository-dialog__outside-results">
-          This repository is outside the current results.
-          <button type="button" @click="emit('reveal')">Show in results</button>
-        </p>
-      </div>
+      <button
+        v-if="reader"
+        type="button"
+        class="repository-dialog__text-action"
+        @click="returnToSummary"
+      >
+        Back to summary
+      </button>
+    </div>
 
-      <section v-if="readme && (excerpt || !reader)" class="repository-dialog__preview">
-        <h3 v-if="excerpt">README preview</h3>
-        <p v-if="excerpt">{{ excerpt }}</p>
-        <button
-          v-if="readmeUrl && !reader"
-          ref="openReaderButton"
-          type="button"
-          class="repository-dialog__text-action"
-          @click="openReader"
-        >
-          Read full README
-        </button>
-        <a
-          v-else-if="!reader"
-          class="repository-dialog__text-action"
-          :href="readme.sourceUrl"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          Read README on GitHub
-        </a>
-      </section>
+    <div ref="scrollBody" class="repository-dialog__body">
+      <template v-if="!reader">
+        <div class="repository-dialog__summary">
+          <p v-if="description" class="repository-dialog__description">{{ description }}</p>
+          <ul v-if="display.topics.length" class="repository-dialog__topics" aria-label="Topics">
+            <li v-for="topic in display.topics" :key="topic">{{ topic }}</li>
+          </ul>
+          <p v-if="outsideResults" class="repository-dialog__outside-results">
+            This repository is outside the current results.
+            <button type="button" @click="emit('reveal')">Show in results</button>
+          </p>
+        </div>
+
+        <img
+          v-if="coverUrl && !failedCover"
+          :key="coverUrl"
+          class="repository-dialog__cover"
+          :src="coverUrl"
+          :alt="profile?.cover?.alt ?? ''"
+          referrerpolicy="no-referrer"
+          @error="failedCover = true"
+        />
+
+        <section v-if="readme" class="repository-dialog__preview">
+          <p v-if="excerpt">{{ excerpt }}</p>
+          <button
+            v-if="readmeUrl"
+            ref="openReaderButton"
+            type="button"
+            class="repository-dialog__text-action"
+            @click="openReader"
+          >
+            Read full README
+          </button>
+          <a
+            v-else
+            class="repository-dialog__text-action"
+            :href="readme.sourceUrl"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Read README on GitHub
+          </a>
+        </section>
+      </template>
 
       <section
-        v-if="reader && readme"
+        v-else-if="readme"
         class="repository-dialog__reader"
         aria-labelledby="atlas-readme-title"
       >
@@ -341,38 +339,27 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .repository-dialog {
-  --dialog-surface: #101a2d;
-  --dialog-border: color-mix(in srgb, var(--preview-accent, #00ffff) 24%, #172139);
+  --dialog-accent: var(--preview-accent, #00ffff);
+  --dialog-border: color-mix(in srgb, var(--dialog-accent) 24%, #172139);
   --dialog-text: #eaf3ff;
   --dialog-muted: #c3d3ea;
-  --dialog-focus: #a8c9ff;
-  --dialog-reader-surface: #111419;
+  --dialog-focus: color-mix(in srgb, var(--dialog-accent) 43%, var(--dialog-text));
+  --dialog-inset: color-mix(in srgb, var(--dialog-accent) 8%, #0c1527);
   --dialog-gutter: 20px;
   --dialog-bottom-padding: 20px;
   display: flex;
   flex-direction: column;
   min-width: 0;
-  max-height: calc(var(--pinned-card-height, 76dvh) - 2px);
-  overflow: hidden;
+  --dialog-height: calc(var(--pinned-card-height, 76dvh) - 2px);
+  max-block-size: var(--dialog-height);
+  overflow: clip;
   color: var(--dialog-text);
   color-scheme: dark;
   animation: repository-card-content 170ms ease-out both;
 }
 
 .repository-dialog--reading {
-  height: calc(var(--pinned-card-height, 76dvh) - 2px);
-}
-
-.repository-dialog__utility {
-  display: flex;
-  flex-shrink: 0;
-  justify-content: space-between;
-  padding-inline-start: var(--dialog-gutter);
-  border-bottom: 1px solid var(--dialog-border);
-}
-
-.repository-dialog__utility .repository-dialog__icon {
-  margin-inline-start: auto;
+  block-size: var(--dialog-height);
 }
 
 .repository-dialog__body {
@@ -383,48 +370,35 @@ onBeforeUnmount(() => {
 }
 
 .repository-dialog--reading .repository-dialog__body {
-  scroll-padding-block-start: calc(var(--repository-identity-height, 76px) + 12px);
-  background: var(--dialog-reader-surface);
+  scroll-padding-block-start: 12px;
+  scrollbar-color: var(--dialog-border) transparent;
 }
 
 .repository-dialog__cover {
-  box-sizing: border-box;
   display: block;
-  width: 100%;
-  max-height: min(295px, 36dvh);
-  aspect-ratio: 2.1;
-  border-bottom: 1px solid var(--dialog-border);
-  background: #202327;
-  object-fit: contain;
+  max-inline-size: calc(100% - 2 * var(--dialog-gutter));
+  max-block-size: min(295px, 36dvh);
+  margin-inline: auto;
+  border-radius: 0.5rem;
 }
 
 .repository-dialog__profile-header,
 .repository-dialog__summary {
   padding-inline: var(--dialog-gutter);
-  background: var(--dialog-surface);
 }
 
 .repository-dialog__profile-header {
-  padding-block: 20px 8px;
+  flex-shrink: 0;
+  padding-block: 13px 0;
 }
 
 .repository-dialog--reading .repository-dialog__profile-header {
-  position: sticky;
-  z-index: 1;
-  inset-block-start: 0;
-  border-bottom: 1px solid var(--dialog-border);
+  border-block-end: 1px solid var(--dialog-border);
 }
 
 .repository-dialog__summary {
   display: flow-root;
   padding-block-end: var(--dialog-bottom-padding);
-}
-
-.repository-dialog__owner {
-  margin: 0;
-  color: var(--dialog-muted);
-  font-size: 0.875rem;
-  overflow-wrap: anywhere;
 }
 
 .repository-dialog__identity {
@@ -438,9 +412,7 @@ onBeforeUnmount(() => {
   min-width: 0;
   max-width: 100%;
   margin: 0;
-  font-size: clamp(1.5rem, 3.4vw, 2rem);
-  line-height: 1.15;
-  letter-spacing: -0.035em;
+  font: inherit;
 }
 
 .repository-dialog__copy,
@@ -490,13 +462,14 @@ onBeforeUnmount(() => {
   color: var(--dialog-focus);
 }
 
-.repository-dialog :is(h2, h3, button, a, input):focus-visible {
+.repository-dialog :is([tabindex], button, a, input):focus-visible {
   outline: 2px solid var(--dialog-focus);
-  outline-offset: -2px;
+  outline-offset: 2px;
 }
 
-.repository-dialog :is(h2, h3):focus-visible {
-  outline-offset: 3px;
+.repository-dialog :is(h2, h3)[tabindex]:focus {
+  outline: none;
+  box-shadow: -2px 0 0 var(--dialog-focus);
 }
 
 .repository-dialog__copy-status {
@@ -523,16 +496,16 @@ onBeforeUnmount(() => {
   min-height: 44px;
   padding: 8px 10px;
   border: 1px solid var(--dialog-border);
-  background: #101317;
+  background: var(--dialog-inset);
   color: var(--dialog-text);
   font: inherit;
 }
 
 .repository-dialog__description {
   margin: 10px 0 0;
-  color: #d3dae2;
-  font-size: 1rem;
-  line-height: 1.55;
+  color: var(--dialog-muted);
+  font-size: 0.875rem;
+  line-height: 1.45;
   overflow-wrap: anywhere;
 }
 
@@ -548,10 +521,12 @@ onBeforeUnmount(() => {
 .repository-dialog__topics li {
   max-width: 100%;
   padding: 3px 7px;
-  border: 1px solid var(--dialog-border);
-  background: #20242a;
-  color: #c9d1da;
-  font-size: 0.75rem;
+  border: 1px solid color-mix(in srgb, var(--dialog-accent) 22%, transparent);
+  border-radius: 0.35rem;
+  color: #d3e2f7;
+  background: var(--dialog-inset);
+  font-family: var(--atlas-mono, ui-monospace, monospace);
+  font-size: 0.67rem;
   overflow-wrap: anywhere;
 }
 
@@ -590,22 +565,32 @@ onBeforeUnmount(() => {
 .repository-dialog__preview,
 .repository-dialog__reader {
   padding: 16px var(--dialog-gutter) var(--dialog-bottom-padding);
-  border-top: 1px solid var(--dialog-border);
   overflow-wrap: anywhere;
 }
 
 .repository-dialog__preview {
-  background: var(--dialog-surface);
+  border-block-start: 1px solid var(--dialog-border);
 }
 
-.repository-dialog__preview h3,
+.repository-dialog__cover + .repository-dialog__preview {
+  border-block-start: 0;
+  padding-block-start: 12px;
+}
+
+.repository-dialog__reader,
+.repository-dialog__reader > :deep(.repository-readme) {
+  animation: repository-reader-reveal 200ms ease-out both;
+}
+
+@keyframes repository-reader-reveal {
+  from {
+    opacity: 0;
+  }
+}
+
 .repository-dialog__reader h3 {
   margin-block: 0 8px;
   letter-spacing: -0.02em;
-}
-
-.repository-dialog__preview h3 {
-  font-size: 1rem;
 }
 
 .repository-dialog__reader > h3 {
@@ -615,7 +600,7 @@ onBeforeUnmount(() => {
 .repository-dialog__preview p,
 .repository-dialog__reader > p {
   margin-block: 0 6px;
-  color: #d3dae2;
+  color: var(--dialog-muted);
   line-height: 1.55;
 }
 
@@ -642,7 +627,7 @@ onBeforeUnmount(() => {
   }
 
   .repository-dialog__cover {
-    max-height: 176px;
+    max-block-size: 176px;
   }
 
   .repository-dialog__profile-header {
@@ -652,6 +637,11 @@ onBeforeUnmount(() => {
 
 @media (prefers-reduced-motion: reduce) {
   .repository-dialog {
+    animation: none;
+  }
+
+  .repository-dialog__reader,
+  .repository-dialog__reader > :deep(.repository-readme) {
     animation: none;
   }
 }

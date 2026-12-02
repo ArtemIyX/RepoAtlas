@@ -53,12 +53,41 @@ describe('RepositoryHoverCard', () => {
     expect(tooltip.findAll('button, a, input, [tabindex]')).toHaveLength(0)
   })
 
+  it('places both states above and to the right with a leader from the star center', async () => {
+    const wrapper = mount(RepositoryHoverCard, {
+      props: { repository: repo, anchor: { x: 220, y: 300, width: 1100, height: 700 } },
+    })
+    for (const pinned of [false, true]) {
+      await wrapper.setProps({ pinned })
+      const placement = wrapper.get<HTMLElement>('.repository-preview').element.style
+      expect(placement.getPropertyValue('--preview-left')).toBe('284px')
+      expect(placement.getPropertyValue('--preview-top')).toBe('246px')
+      expect(placement.getPropertyValue('--preview-star-x')).toBe('220px')
+      expect(placement.getPropertyValue('--preview-star-y')).toBe('300px')
+      expect(placement.getPropertyValue('--preview-line-length')).toBe(
+        String(Math.hypot(64, -28)) + 'px',
+      )
+      expect(wrapper.find('.repository-card-identity__star').exists()).toBe(true)
+    }
+  })
+
+  it('uses the available space when the full right offset will not fit', () => {
+    const wrapper = mount(RepositoryHoverCard, {
+      props: { repository: repo, anchor: { x: 693, y: 300, width: 1100, height: 700 } },
+    })
+    expect(
+      wrapper
+        .get<HTMLElement>('.repository-preview')
+        .element.style.getPropertyValue('--preview-left'),
+    ).toBe('744px')
+  })
+
   it('flips to the left near the right edge and moves inward from the corner text', async () => {
     const wrapper = mount(RepositoryHoverCard, {
       props: { repository: repo, anchor: { x: 850, y: 25, width: 900, height: 650 } },
     })
     const placement = wrapper.get<HTMLElement>('.repository-preview').element.style
-    expect(placement.getPropertyValue('--preview-left')).toBe('498px')
+    expect(placement.getPropertyValue('--preview-left')).toBe('472px')
     expect(placement.getPropertyValue('--preview-top')).toBe('92px')
     expect(placement.getPropertyValue('--preview-line-length')).not.toBe('0px')
 
@@ -76,7 +105,7 @@ describe('RepositoryHoverCard', () => {
     })
     const placement = wrapper.get<HTMLElement>('.repository-preview').element.style
     expect(placement.getPropertyValue('--preview-left')).toBe('20px')
-    expect(placement.getPropertyValue('--preview-top')).toBe('156px')
+    expect(placement.getPropertyValue('--preview-top')).toBe('182px')
     expect(placement.getPropertyValue('--preview-max-width')).toBe('260px')
     expect(wrapper.get('[role="tooltip"]').text()).toContain(repo.description)
     expect(wrapper.find('[aria-label="Topics"]').exists()).toBe(false)
