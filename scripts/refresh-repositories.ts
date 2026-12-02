@@ -5,6 +5,7 @@ import {
   atomicWrite,
   cacheMatchesTarget,
   cachePath,
+  cachedReadmePolicy,
   contentTargets,
   policyFor,
   readmePolicyHash,
@@ -24,8 +25,9 @@ function reportFailure(target: ContentTarget, field: string, error: unknown) {
   console.warn(`[${target.id}] ${field}: ${reason}`)
 }
 
-function retainReadme(entry: CachedEntry, approved: ReadmePolicy | undefined) {
+function retainReadme(entry: CachedEntry, override: ReadmePolicy | undefined) {
   const previous = entry.readme
+  const approved = cachedReadmePolicy(override, previous, entry.githubLicense)
   if (
     !previous?.markdown ||
     (approved &&
@@ -94,18 +96,15 @@ export async function refreshRepositories(
 
       record.readme = retainReadme(record, approved?.readme)
       try {
-        record.readme = approved?.readme
-          ? await github.readme(
-              record.metadata,
-              approved.readme,
-              record.githubLicense,
-              record.readme,
-            )
-          : await github.readmeSource(record.metadata)
-        if (approved?.readme && record.readme && !record.readme.markdown) {
-          console.warn(`[${target.id}] README retained as a GitHub source link`)
-        }
+        record.readme = await github.readme(
+          record.metadata,
+          approved?.readme,
+          record.githubLicense,
+          record.readme,
+        )
+        record.readmeChecked = true
       } catch (error) {
+        record.readmeChecked = false
         reportFailure(target, 'README', error)
       }
 

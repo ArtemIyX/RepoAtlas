@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { coverFormat } from './repository-content-cover.ts'
 import {
   approvedCoverUrl,
+  cachedReadmePolicy,
   commitSchema,
   coverLimit,
   encodeRepositoryPath,
@@ -12,6 +13,7 @@ import {
   readmePolicyHash,
   readmeLicenseMatches,
   sha256,
+  supportedReadmeLicense,
 } from './repository-content-model.ts'
 import type {
   CachedCover,
@@ -47,6 +49,14 @@ const fileIdentity = z.object({
   path: z.string().refine(isRepositoryPath),
 })
 const sourceFile = fileIdentity.extend({ html_url: z.string().max(1200) })
+const detectedLicenseFile = fileIdentity.extend({
+  license: z.object({ spdx_id: z.string().nullable() }).nullable(),
+})
+const directoryListing = z
+  .array(z.object({ type: z.string(), path: z.string().refine(isRepositoryPath) }))
+  .max(1000)
+const licenseName = /^(?:licen[cs]es?|copying)(?:[._-]|$)/i
+const noticeName = /^(?:notice|copyright)(?:[._-]|$)/i
 const graphResponse = z.object({
   data: z.object({
     repository: z
@@ -298,14 +308,74 @@ export function createGitHubClient({
     }
   }
 
+  async function discoverReadmePolicy(
+    repo: string,
+    commit: string,
+    readmePath: string,
+    githubLicense: string | null | undefined,
+  ) {
+    const license = supportedReadmeLicense(githubLicense)
+    if (!license) return
+    const response = await request(`${repo}/license?ref=${commit}`)
+    if (!response.ok) {
+      await response.body?.cancel()
+      if (response.status === 404) return
+      throw new RequestFailure('README license source moved')
+    }
+    const detected = await parseJson(response, detectedLicenseFile)
+    if (detected.license?.spdx_id !== license || detected.path.includes('/')) return
+
+    // Inspect the repository root and README ancestors for competing terms and notices.
+    const directories = readmePath.split('/').slice(0, -1)
+    const notices = [detected.path]
+    for (let depth = 0; depth <= directories.length; depth++) {
+      const directory = directories.slice(0, depth).join('/')
+      const prefix = directory ? `${directory}/` : ''
+      const listing = await request(
+        `${repo}/contents/${encodeRepositoryPath(directory)}?ref=${commit}`,
+      )
+      if (!listing.ok) {
+        await listing.body?.cancel()
+        if (listing.status === 404) return
+        throw new RequestFailure('README notice directory moved')
+      }
+      const files = await parseJson(listing, directoryListing)
+      if (files.length === 1000) return
+      if (depth === 0 && !files.some(({ path, type }) => path === detected.path && type === 'file'))
+        return
+      if (
+        depth === directories.length &&
+        !files.some(({ path, type }) => path === readmePath && type === 'file')
+      )
+        return
+
+      for (const { path, type } of files) {
+        const name = path.slice(prefix.length)
+        if (!path.startsWith(prefix) || !name || name.includes('/')) return
+        if (path === detected.path) continue
+        if (licenseName.test(name)) return
+        if (noticeName.test(name)) {
+          if (type !== 'file') return
+          notices.push(path)
+        }
+      }
+    }
+    if (notices.length > 8) return
+    const policy: ReadmePolicy = { license, paths: [readmePath], notices: notices.sort() }
+    return { policy, licensePath: detected.path }
+  }
+
   async function readme(
     metadata: ContentMetadata,
-    approved: ReadmePolicy,
+    override: ReadmePolicy | undefined,
     githubLicense: string | null | undefined,
     previous?: CachedReadme,
   ) {
-    const pinned = approved.pinned
-    if (!pinned && githubLicense !== approved.license) return readmeSource(metadata)
+    const pinned = override?.pinned
+    const eligibleLicense = override
+      ? githubLicense === override.license
+      : supportedReadmeLicense(githubLicense) !== undefined
+    if (!pinned && !eligibleLicense) return readmeSource(metadata)
     const repo = `${api}/repos/${metadata.slug}`
     let commit = pinned?.commit
     if (!commit) {
@@ -322,13 +392,14 @@ export function createGitHubClient({
       }
       commit = (await parseJson(revision, shaResponse)).sha
     }
-    const policyHash = readmePolicyHash(approved)
+    const previousPolicy = cachedReadmePolicy(override, previous, githubLicense)
     if (
       previous?.commit === commit &&
       previous.selectionVerified &&
-      previous.policyHash === policyHash &&
+      previousPolicy &&
+      previous.policyHash === readmePolicyHash(previousPolicy) &&
       previous.markdown &&
-      readmeLicenseMatches(previous, approved, githubLicense)
+      readmeLicenseMatches(previous, previousPolicy, githubLicense)
     ) {
       return previous
     }
@@ -344,7 +415,13 @@ export function createGitHubClient({
       path = (await parseJson(document, fileIdentity)).path
     }
     const source: CachedReadme = { commit, path }
-    if (!approved.paths.includes(path) || !/\.(?:md|markdown)$/i.test(path)) return source
+    if (!/\.(?:md|markdown)$/i.test(path) || (override && !override.paths.includes(path)))
+      return source
+    const automatic = override
+      ? undefined
+      : await discoverReadmePolicy(repo, commit, path, githubLicense)
+    const approved = override ?? automatic?.policy
+    if (!approved) return source
     const markdown = await pinnedText(metadata.slug, commit, path, readmeLimit)
     if (!markdown?.trim()) return source
     // The raw host returns a relative symlink target as plain text. Keep its GitHub link.
@@ -363,7 +440,8 @@ export function createGitHubClient({
       selectionVerified: true,
       markdown,
       sha256: sha256(markdown),
-      policyHash,
+      policyHash: readmePolicyHash(approved),
+      ...(automatic && { automaticLicensePath: automatic.licensePath }),
       notices,
     }
   }

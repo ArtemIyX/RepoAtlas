@@ -32,9 +32,10 @@ const pathSchema = z
 const approvedCoverUrl = githubCoverRepositoryId
 export { approvedCoverUrl }
 
+const readmeLicenseSchema = z.enum(['Apache-2.0', 'MIT', 'BSD-2-Clause', 'BSD-3-Clause', 'ISC'])
 const readmePolicySchema = z
   .strictObject({
-    license: z.enum(['Apache-2.0', 'MIT', 'BSD-2-Clause', 'BSD-3-Clause', 'ISC']),
+    license: readmeLicenseSchema,
     paths: z.array(pathSchema).min(1).max(8),
     notices: z.array(pathSchema).min(1).max(8),
     pinned: z
@@ -81,6 +82,7 @@ const cachedReadmeSchema = z.strictObject({
   ref: pathSchema.optional(),
   path: pathSchema,
   selectionVerified: z.boolean().optional(),
+  automaticLicensePath: pathSchema.optional(),
   markdown: z.string().max(readmeLimit).optional(),
   sha256: digestSchema.optional(),
   policyHash: digestSchema.optional(),
@@ -102,6 +104,7 @@ export const cacheEntrySchema = z.strictObject({
     .regex(/^(?:W\/)?"[^"\r\n]{1,250}"$/)
     .optional(),
   githubLicense: z.string().max(80).nullish(),
+  readmeChecked: z.boolean().optional(),
   readme: cachedReadmeSchema.optional(),
   cover: cachedCoverSchema.optional(),
 })
@@ -121,6 +124,23 @@ export type ContentTarget = { id: string; slug: string; url: string; githubId?: 
 
 export function sha256(value: string | Uint8Array): string {
   return createHash('sha256').update(value).digest('hex')
+}
+
+export function supportedReadmeLicense(value: unknown): ReadmePolicy['license'] | undefined {
+  return readmeLicenseSchema.safeParse(value).data
+}
+
+export function cachedReadmePolicy(
+  override: ReadmePolicy | undefined,
+  readme: CachedReadme | undefined,
+  githubLicense: CachedEntry['githubLicense'],
+): ReadmePolicy | undefined {
+  if (override) return override
+  if (!readme?.selectionVerified || !readme.automaticLicensePath || !readme.notices) return
+  const license = supportedReadmeLicense(githubLicense)
+  const notices = readme.notices.map(({ path }) => path)
+  if (!license || !notices.includes(readme.automaticLicensePath)) return
+  return { license, paths: [readme.path], notices }
 }
 
 export function readmePolicyHash(policy: ReadmePolicy): string {
