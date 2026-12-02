@@ -17,7 +17,7 @@ function validated(input: CatalogInput) {
 }
 
 describe('getRepositoryDetails', () => {
-  it('uses the authored catalog to describe Vue Router’s relationship to Vue in both directions', () => {
+  it('uses the authored catalog to describe the verified Box3D fork in both directions', () => {
     const catalog = validated({
       'atlas.config.json': config,
       'categories.json': categories,
@@ -25,27 +25,30 @@ describe('getRepositoryDetails', () => {
       'relationships.json': relationships,
     })
 
-    const router = getRepositoryDetails(catalog, 'vue-router')
-    const vue = getRepositoryDetails(catalog, 'vue')
-    const vite = getRepositoryDetails(catalog, 'vite')
+    const fork = getRepositoryDetails(catalog, 'artemiyx-box3dunreal')
+    const parent = getRepositoryDetails(catalog, 'box3d-unreal')
+    const webPlugin = getRepositoryDetails(catalog, 'webuserinterfaceunreal')
 
-    expect(router?.repository.url).toBe('https://github.com/vuejs/router')
-    expect(router?.categories.map(({ id }) => id)).toEqual(['frameworks', 'tooling'])
-    expect(router?.relationships).toContainEqual({
-      id: 'vue-router-and-vue',
-      repository: vue?.repository,
-      label: 'Depends on',
-      description: 'Vue Router routes between components in a Vue application.',
+    expect(fork?.repository).toMatchObject({
+      url: 'https://github.com/ArtemIyX/Box3DUnreal',
+      origin: 'fork',
+      upstreamUrl: 'https://github.com/NicholasGrigoriev/box3d-unreal',
     })
-    expect(vue?.relationships).toContainEqual(
-      expect.objectContaining({ repository: router?.repository, label: 'Used by' }),
+    expect(fork?.categories.map(({ id }) => id)).toEqual(['own-unreal-engine-plugins'])
+    expect(fork?.relationships).toContainEqual({
+      id: 'artemiyx-box3dunreal-fork',
+      repository: parent?.repository,
+      label: 'Fork of',
+      description:
+        'GitHub identifies the NicholasGrigoriev integration as the parent of the ArtemIyX fork.',
+    })
+    expect(parent?.relationships).toContainEqual(
+      expect.objectContaining({ repository: fork?.repository, label: 'Forked by' }),
     )
-    expect(vue?.relationships).toContainEqual(
-      expect.objectContaining({ repository: vite?.repository, label: 'Related to' }),
-    )
-    expect(vite?.relationships).toContainEqual(
-      expect.objectContaining({ repository: vue?.repository, label: 'Related to' }),
-    )
+    expect(webPlugin?.categories.map(({ id }) => id)).toEqual([
+      'own-unreal-engine-plugins',
+      'web-ui',
+    ])
   })
 
   it('derives all typed relationship labels and omits blank optional descriptions', () => {

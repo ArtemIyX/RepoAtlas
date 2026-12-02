@@ -1,0 +1,110 @@
+name: RepoAtlas CI and Pages
+
+on:
+  pull_request:
+    branches: [master]
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: repoatlas-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verify:
+    name: Verify catalog and run tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: current
+          cache: npm
+
+      - run: npm ci
+      - run: npm run validate:data
+      - run: npm run test:unit -- --run
+
+  build:
+    name: Build and verify static output
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pages: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: current
+          cache: npm
+
+      - run: npm ci
+
+      - name: Configure GitHub Pages
+        if: github.event_name == 'push'
+        id: pages
+        uses: actions/configure-pages@v5
+
+      - name: Restore and save the repository snapshot
+        if: github.event_name == 'push'
+        uses: actions/cache@v5
+        with:
+          path: .cache/repository-content.json
+          key: repoatlas-content-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: repoatlas-content-v1-
+
+      - name: Refresh GitHub repository content
+        if: github.event_name == 'push'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: npm run refresh:repositories
+
+      - name: Build with the Pages base path and check the entry point
+        shell: bash
+        env:
+          PAGES_BASE_PATH: ${{ steps.pages.outputs.base_path }}
+          REPOSITORY_NAME: ${{ github.event.repository.name }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
+            PAGES_BASE_PATH="/$REPOSITORY_NAME"
+          fi
+          base="${PAGES_BASE_PATH%/}/"
+          npm run build -- --base "$base"
+          test -s dist/index.html
+          grep -Fq "src=\"${base}assets/" dist/index.html
+          test -n "$(find dist/assets -type f -name '*.js' -size +0c -print -quit)"
+
+      - name: Upload GitHub Pages artifact
+        if: github.event_name == 'push'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist
+
+  deploy:
+    name: Deploy to GitHub Pages
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publish site
+        id: deployment
+        uses: actions/deploy-pages@v5

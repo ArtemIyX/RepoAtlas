@@ -1,32 +1,44 @@
 [
   {
-    "id": "frameworks",
-    "name": "Frontend frameworks",
-    "color": "#42B883",
+    "id": "programms",
+    "name": "Programms",
+    "description": "Useful programs and utilities across different fields.",
+    "color": "#F6BD60",
     "order": 10
   },
   {
-    "id": "tooling",
-    "name": "Development tooling",
-    "color": "#646CFF",
+    "id": "web-ui",
+    "name": "Web UI",
+    "description": "Web interfaces, renderers, graphics libraries, and supporting runtimes.",
+    "color": "#58DCE6",
     "order": 20
   },
   {
-    "id": "quality",
-    "name": "Testing and code quality",
-    "color": "#F59E0B",
+    "id": "vibe-coding",
+    "name": "Vibe Coding",
+    "description": "Coding agents, reusable skills, plugins, and automation.",
+    "color": "#A78BFA",
     "order": 30
   },
   {
-    "id": "visualization",
-    "name": "Rendering and visualization",
-    "color": "#F472B6",
+    "id": "random-cool-stuff",
+    "name": "Random cool stuff",
+    "description": "Interesting projects from games, animation, productivity, and beyond.",
+    "color": "#F480B8",
     "order": 40
   },
   {
-    "id": "validation",
-    "name": "Data validation",
-    "color": "#22D3EE",
+    "id": "featured-plugins-thirdparty",
+    "name": "Featured Plugins (Thirdparty)",
+    "description": "Third-party Unreal Engine plugins and companion tools.",
+    "color": "#7FA8FF",
     "order": 50
+  },
+  {
+    "id": "own-unreal-engine-plugins",
+    "name": "Own Unreal Engine plugins",
+    "description": "ArtemIyX’s Unreal Engine plugins and companion projects.",
+    "color": "#78DDA2",
+    "order": 60
   }
 ]

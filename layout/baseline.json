@@ -1,249 +1,821 @@
 {
   "layout": {
     "bounds": {
-      "maxX": 1251.97,
-      "maxY": 906.102,
+      "maxX": 1597.63,
+      "maxY": 2355.614,
       "minX": 0,
       "minY": 0
     },
     "clusters": [
       {
         "bounds": {
-          "maxX": 373.596,
-          "maxY": 373.596,
+          "maxX": 424.294,
+          "maxY": 424.294,
           "minX": 48,
           "minY": 48
         },
-        "categoryId": "frameworks",
+        "categoryId": "programms",
         "center": {
-          "x": 210.798,
-          "y": 210.798
+          "x": 236.147,
+          "y": 236.147
         },
-        "radius": 162.798
+        "radius": 188.147
       },
       {
         "bounds": {
-          "maxX": 880.66,
-          "maxY": 395.064,
-          "minX": 533.596,
+          "maxX": 960.588,
+          "maxY": 424.294,
+          "minX": 584.294,
           "minY": 48
         },
-        "categoryId": "tooling",
+        "categoryId": "web-ui",
         "center": {
-          "x": 707.128,
-          "y": 221.532
+          "x": 772.441,
+          "y": 236.147
         },
-        "radius": 173.532
+        "radius": 188.147
       },
       {
         "bounds": {
-          "maxX": 351.038,
-          "maxY": 858.102,
+          "maxX": 1549.63,
+          "maxY": 477.042,
+          "minX": 1120.588,
+          "minY": 48
+        },
+        "categoryId": "vibe-coding",
+        "center": {
+          "x": 1335.109,
+          "y": 262.521
+        },
+        "radius": 214.521
+      },
+      {
+        "bounds": {
+          "maxX": 424.294,
+          "maxY": 1013.336,
           "minX": 48,
-          "minY": 555.064
+          "minY": 637.042
         },
-        "categoryId": "quality",
+        "categoryId": "random-cool-stuff",
         "center": {
-          "x": 199.519,
-          "y": 706.583
+          "x": 236.147,
+          "y": 825.189
         },
-        "radius": 151.519
+        "radius": 188.147
       },
       {
         "bounds": {
-          "maxX": 769.144,
-          "maxY": 813.17,
-          "minX": 511.038,
-          "minY": 555.064
+          "maxX": 1343.472,
+          "maxY": 1396.22,
+          "minX": 584.294,
+          "minY": 637.042
         },
-        "categoryId": "visualization",
+        "categoryId": "featured-plugins-thirdparty",
         "center": {
-          "x": 640.091,
-          "y": 684.117
+          "x": 963.883,
+          "y": 1016.631
         },
-        "radius": 129.053
+        "radius": 379.589
       },
       {
         "bounds": {
-          "maxX": 1203.97,
-          "maxY": 829.89,
-          "minX": 929.144,
-          "minY": 555.064
+          "maxX": 799.394,
+          "maxY": 2307.614,
+          "minX": 48,
+          "minY": 1556.22
         },
-        "categoryId": "validation",
+        "categoryId": "own-unreal-engine-plugins",
         "center": {
-          "x": 1066.557,
-          "y": 692.477
+          "x": 423.697,
+          "y": 1931.917
         },
-        "radius": 137.413
+        "radius": 375.697
       }
     ],
     "nodes": [
       {
-        "id": "ajv",
+        "id": "abilitysystemunreal",
         "radius": 12,
-        "x": 1157.94,
-        "y": 661.122
+        "x": 515.803,
+        "y": 1930.819
       },
       {
-        "id": "d3",
+        "id": "actorpoolunreal",
         "radius": 12,
-        "x": 725.291,
-        "y": 661.884
+        "x": 348.5,
+        "y": 2006.934
       },
       {
-        "id": "dom-testing-library",
+        "id": "advancedassetunreal",
         "radius": 12,
-        "x": 298.367,
-        "y": 731.852
+        "x": 413.211,
+        "y": 1836.041
       },
       {
-        "id": "esbuild",
+        "id": "advancedloggerunreal",
         "radius": 12,
-        "x": 794.876,
-        "y": 206.512
+        "x": 474.853,
+        "y": 2033.414
       },
       {
-        "id": "eslint",
+        "id": "advancedmovementunreal",
         "radius": 12,
-        "x": 126.17,
-        "y": 783.95
+        "x": 299.544,
+        "y": 1910.19
       },
       {
-        "id": "oxc",
+        "id": "affine",
         "radius": 12,
-        "x": 170.205,
-        "y": 603.795
+        "x": 328.187,
+        "y": 810.579
       },
       {
-        "id": "parcel",
+        "id": "affineui",
         "radius": 12,
-        "x": 610.183,
-        "y": 275.789
+        "x": 864.481,
+        "y": 221.537
       },
       {
-        "id": "pixijs",
+        "id": "affineunreal",
         "radius": 12,
-        "x": 555.786,
-        "y": 706.444
+        "x": 542.08,
+        "y": 1844.524
       },
       {
-        "id": "playwright",
+        "id": "agave",
         "radius": 12,
-        "x": 235.375,
-        "y": 808.367
+        "x": 675.883,
+        "y": 294.301
       },
       {
-        "id": "preact",
+        "id": "aimoffsetmakerunreal",
         "radius": 12,
-        "x": 293.448,
-        "y": 259.364
+        "x": 393.594,
+        "y": 2095.563
       },
       {
-        "id": "prettier",
+        "id": "alattanzio-box3dunreal",
         "radius": 12,
-        "x": 93.436,
-        "y": 685.88
+        "x": 1048.964,
+        "y": 1000.963
       },
       {
-        "id": "react",
+        "id": "artemiyx-box3dunreal",
         "radius": 12,
-        "x": 149.593,
-        "y": 292.613
+        "x": 341.549,
+        "y": 1779.021
       },
       {
-        "id": "rollup",
+        "id": "assetbundlerunreal",
         "radius": 12,
-        "x": 695.821,
-        "y": 124.085
+        "x": 586.158,
+        "y": 1991.633
       },
       {
-        "id": "solid",
+        "id": "asyncblueprintsunreal",
         "radius": 12,
-        "x": 177.577,
-        "y": 93.411
+        "x": 250.896,
+        "y": 2015.557
       },
       {
-        "id": "svelte",
+        "id": "awesome-codex-plugins",
         "radius": 12,
-        "x": 217.312,
-        "y": 294.489
+        "x": 1436.396,
+        "y": 249.888
       },
       {
-        "id": "three-js",
+        "id": "awesome-codex-subagents",
         "radius": 12,
-        "x": 603.208,
-        "y": 605.037
+        "x": 1253.304,
+        "y": 313.587
+      },
+      {
+        "id": "blender-to-unity-fbx-exporter",
+        "radius": 12,
+        "x": 886.911,
+        "y": 1080.535
+      },
+      {
+        "id": "blitz",
+        "radius": 12,
+        "x": 777.472,
+        "y": 120.93
+      },
+      {
+        "id": "blueprintcompileunreal",
+        "radius": 12,
+        "x": 488.658,
+        "y": 1755.159
+      },
+      {
+        "id": "blueprintextendedtypesunreal",
+        "radius": 12,
+        "x": 489.42,
+        "y": 2135.237
+      },
+      {
+        "id": "blueprintsubsystemsunreal",
+        "radius": 12,
+        "x": 250.511,
+        "y": 1822.16
+      },
+      {
+        "id": "boidssimulation",
+        "radius": 12,
+        "x": 950.588,
+        "y": 910.437
+      },
+      {
+        "id": "box3d-unreal",
+        "radius": 12,
+        "x": 1029.672,
+        "y": 1111.116
+      },
+      {
+        "id": "bro",
+        "radius": 12,
+        "x": 816.307,
+        "y": 350.853
+      },
+      {
+        "id": "catch2",
+        "radius": 12,
+        "x": 328.187,
+        "y": 221.537
+      },
+      {
+        "id": "cefhost",
+        "radius": 12,
+        "x": 638.607,
+        "y": 1898.754
+      },
+      {
+        "id": "configforgeunreal",
+        "radius": 12,
+        "x": 295.114,
+        "y": 2122.752
+      },
+      {
+        "id": "curconvertor",
+        "radius": 12,
+        "x": 139.589,
+        "y": 294.301
+      },
+      {
+        "id": "cursormasterunreal",
+        "radius": 12,
+        "x": 397.478,
+        "y": 1700.914
+      },
+      {
+        "id": "customnavigationunreal",
+        "radius": 12,
+        "x": 589.625,
+        "y": 2085.046
+      },
+      {
+        "id": "dataserializerunreal",
+        "radius": 12,
+        "x": 190.467,
+        "y": 1931.169
+      },
+      {
+        "id": "directiveutilities",
+        "radius": 12,
+        "x": 836.253,
+        "y": 986.874
+      },
+      {
+        "id": "easybatchrenamer",
+        "radius": 12,
+        "x": 1086.167,
+        "y": 918.558
+      },
+      {
+        "id": "easysettingsunreal",
+        "radius": 12,
+        "x": 594.62,
+        "y": 1765.979
+      },
+      {
+        "id": "elgeditorscripting",
+        "radius": 12,
+        "x": 940.365,
+        "y": 1161.13
+      },
+      {
+        "id": "engineiconunreal",
+        "radius": 12,
+        "x": 394.805,
+        "y": 2203.948
+      },
+      {
+        "id": "fastnoiseunreal",
+        "radius": 12,
+        "x": 254.108,
+        "y": 1715.409
+      },
+      {
+        "id": "fastsimd",
+        "radius": 12,
+        "x": 139.589,
+        "y": 883.343
+      },
+      {
+        "id": "flecs",
+        "radius": 12,
+        "x": 878.22,
+        "y": 855.869
+      },
+      {
+        "id": "flecsunreal",
+        "radius": 12,
+        "x": 696.424,
+        "y": 1989.825
+      },
+      {
+        "id": "fmodel",
+        "radius": 12,
+        "x": 241.178,
+        "y": 120.93
+      },
+      {
+        "id": "fragmentedinventoryunreal",
+        "radius": 12,
+        "x": 185.663,
+        "y": 2085.829
+      },
+      {
+        "id": "full-stack-skills",
+        "radius": 12,
+        "x": 1330.204,
+        "y": 172.084
+      },
+      {
+        "id": "gh-aw",
+        "radius": 12,
+        "x": 1388.078,
+        "y": 348.192
+      },
+      {
+        "id": "globaleventsystem-unreal",
+        "radius": 12,
+        "x": 1127.95,
+        "y": 1070.031
+      },
+      {
+        "id": "gptme",
+        "radius": 12,
+        "x": 1206.594,
+        "y": 207.213
+      },
+      {
+        "id": "graphify",
+        "radius": 12,
+        "x": 1475.196,
+        "y": 168.83
+      },
+      {
+        "id": "graphplotter",
+        "radius": 12,
+        "x": 781.332,
+        "y": 1089.887
+      },
+      {
+        "id": "kenshicoop",
+        "radius": 12,
+        "x": 241.178,
+        "y": 709.972
+      },
+      {
+        "id": "locflowunreal",
+        "radius": 12,
+        "x": 492.169,
+        "y": 1647.088
+      },
+      {
+        "id": "lore",
+        "radius": 12,
+        "x": 280.013,
+        "y": 350.853
+      },
+      {
+        "id": "mdmetadataeditor",
+        "radius": 12,
+        "x": 1038.985,
+        "y": 831.424
+      },
+      {
+        "id": "meleemasterunreal",
+        "radius": 12,
+        "x": 562.579,
+        "y": 2208.847
+      },
+      {
+        "id": "microsoft-activation-scripts",
+        "radius": 12,
+        "x": 104.674,
+        "y": 214.314
+      },
+      {
+        "id": "mounteainteractionsystem",
+        "radius": 12,
+        "x": 1041.045,
+        "y": 1208.662
+      },
+      {
+        "id": "nativewebunreal",
+        "radius": 12,
+        "x": 148.246,
+        "y": 1828.254
+      },
+      {
+        "id": "nav3d",
+        "radius": 12,
+        "x": 788.635,
+        "y": 898.076
+      },
+      {
+        "id": "nimforue",
+        "radius": 12,
+        "x": 1180.724,
+        "y": 976.312
+      },
+      {
+        "id": "notifymoverunreal",
+        "radius": 12,
+        "x": 711.276,
+        "y": 1818.763
+      },
+      {
+        "id": "openai-mcp-server",
+        "radius": 12,
+        "x": 1265.34,
+        "y": 408.222
+      },
+      {
+        "id": "openpostings",
+        "radius": 12,
+        "x": 339.158,
+        "y": 132.128
+      },
+      {
+        "id": "optimizedskeletalmesh",
+        "radius": 12,
+        "x": 305.587,
+        "y": 2230.926
+      },
+      {
+        "id": "overlaytrackerunreal",
+        "radius": 12,
+        "x": 301.895,
+        "y": 1632.465
+      },
+      {
+        "id": "pagecore",
+        "radius": 12,
+        "x": 640.968,
+        "y": 214.314
+      },
+      {
+        "id": "painterlyshadermaterialue5",
+        "radius": 12,
+        "x": 280.013,
+        "y": 939.895
+      },
+      {
+        "id": "panelsmanager",
+        "radius": 12,
+        "x": 829.524,
+        "y": 1186.679
+      },
+      {
+        "id": "parallelbehaviorunreal",
+        "radius": 12,
+        "x": 712.56,
+        "y": 2077.352
+      },
+      {
+        "id": "pocketjs",
+        "radius": 12,
+        "x": 875.452,
+        "y": 132.128
+      },
+      {
+        "id": "ponytail",
+        "radius": 12,
+        "x": 1247.89,
+        "y": 120.009
+      },
+      {
+        "id": "poolmanager",
+        "radius": 12,
+        "x": 942.033,
+        "y": 782.994
+      },
+      {
+        "id": "protobuf",
+        "radius": 12,
+        "x": 188.158,
+        "y": 366.46
+      },
+      {
+        "id": "pso-autopilot",
+        "radius": 12,
+        "x": 1145.692,
+        "y": 1169.161
+      },
+      {
+        "id": "quickjs",
+        "radius": 12,
+        "x": 724.452,
+        "y": 366.46
+      },
+      {
+        "id": "quickjsunreal",
+        "radius": 12,
+        "x": 115.534,
+        "y": 2023.536
+      },
+      {
+        "id": "raylink-launcher",
+        "radius": 12,
+        "x": 104.674,
+        "y": 803.356
+      },
+      {
+        "id": "realtimemeshunreal",
+        "radius": 12,
+        "x": 591.328,
+        "y": 1649.495
+      },
+      {
+        "id": "replicatedobjectunreal",
+        "radius": 12,
+        "x": 469.219,
+        "y": 2261.473
+      },
+      {
+        "id": "rkdcommonmaps",
+        "radius": 12,
+        "x": 727.157,
+        "y": 1008.617
+      },
+      {
+        "id": "rmlui",
+        "radius": 12,
+        "x": 687.669,
+        "y": 121.427
+      },
+      {
+        "id": "signalhubunreal",
+        "radius": 12,
+        "x": 157.301,
+        "y": 1728.966
+      },
+      {
+        "id": "simpleeventsubsystemplugin",
+        "radius": 12,
+        "x": 1145.656,
+        "y": 843.849
+      },
+      {
+        "id": "simplerichtext",
+        "radius": 12,
+        "x": 947.481,
+        "y": 1260.838
+      },
+      {
+        "id": "skelot",
+        "radius": 12,
+        "x": 751.172,
+        "y": 1914.526
+      },
+      {
+        "id": "skelot5-6",
+        "radius": 12,
+        "x": 791.584,
+        "y": 787.543
+      },
+      {
+        "id": "skia",
+        "radius": 12,
+        "x": 905.891,
+        "y": 298.613
+      },
+      {
+        "id": "skills",
+        "radius": 12,
+        "x": 1495.202,
+        "y": 323.294
+      },
+      {
+        "id": "starfire",
+        "radius": 12,
+        "x": 1233.966,
+        "y": 1071.275
+      },
+      {
+        "id": "subsystembrowserplugin",
+        "radius": 12,
+        "x": 712.878,
+        "y": 1169.504
+      },
+      {
+        "id": "suss",
+        "radius": 12,
+        "x": 1035.382,
+        "y": 733.199
+      },
+      {
+        "id": "td",
+        "radius": 12,
+        "x": 339.158,
+        "y": 721.17
+      },
+      {
+        "id": "texturepackerunreal",
+        "radius": 12,
+        "x": 204.83,
+        "y": 2178.418
+      },
+      {
+        "id": "textureresizerunreal",
+        "radius": 12,
+        "x": 406.886,
+        "y": 1602.727
+      },
+      {
+        "id": "texturetoolkit",
+        "radius": 12,
+        "x": 1103.258,
+        "y": 1282.588
+      },
+      {
+        "id": "token-efficient-subagent-decomposition",
+        "radius": 12,
+        "x": 1167.91,
+        "y": 300.894
+      },
+      {
+        "id": "toyxyz-rgbmocap",
+        "radius": 12,
+        "x": 188.158,
+        "y": 955.502
       },
       {
         "id": "tracy",
         "radius": 12,
-        "x": 787.343,
-        "y": 306.054
+        "x": 151.375,
+        "y": 121.427
       },
       {
-        "id": "typescript",
+        "id": "u3-sdk",
         "radius": 12,
-        "x": 594.282,
-        "y": 175.283
+        "x": 151.375,
+        "y": 710.469
       },
       {
-        "id": "valibot",
+        "id": "ue-linkprotobuf",
         "radius": 12,
-        "x": 987.785,
-        "y": 737.135
+        "x": 685.844,
+        "y": 908.03
       },
       {
-        "id": "vis-network",
+        "id": "ue-protobuf-plugin",
         "radius": 12,
-        "x": 679.531,
-        "y": 763.066
+        "x": 1256.118,
+        "y": 907.729
       },
       {
-        "id": "vite",
+        "id": "ue4-aes-key-extracting-guide",
         "radius": 12,
-        "x": 794.401,
-        "y": 121.526
+        "x": 369.597,
+        "y": 298.613
       },
       {
-        "id": "vitest",
+        "id": "ue4easylocalizationtool",
         "radius": 12,
-        "x": 277.825,
-        "y": 628.31
+        "x": 829.734,
+        "y": 1281.445
       },
       {
-        "id": "vue",
+        "id": "ue5-gpu-driven-culling",
         "radius": 12,
-        "x": 128.402,
-        "y": 188.761
+        "x": 845.3,
+        "y": 710.289
       },
       {
-        "id": "vue-router",
+        "id": "ue5-grid-material",
         "radius": 12,
-        "x": 258.808,
-        "y": 140.826
+        "x": 369.597,
+        "y": 887.655
       },
       {
-        "id": "webpack",
+        "id": "ue5-psx-game-template",
         "radius": 12,
-        "x": 688.944,
-        "y": 338.696
+        "x": 1260.545,
+        "y": 1156.672
       },
       {
-        "id": "yup",
+        "id": "ue5-serverwebsocket",
         "radius": 12,
-        "x": 1047.022,
-        "y": 629.295
+        "x": 646.975,
+        "y": 1099.533
       },
       {
-        "id": "zod",
+        "id": "ue5coro",
         "radius": 12,
-        "x": 1093.462,
-        "y": 763.922
+        "x": 1126.667,
+        "y": 732.577
+      },
+      {
+        "id": "ueplugin-accessvariablebyname",
+        "radius": 12,
+        "x": 1026.465,
+        "y": 1338.151
+      },
+      {
+        "id": "ueprojectutility",
+        "radius": 12,
+        "x": 695.563,
+        "y": 810.178
+      },
+      {
+        "id": "uesvonavigation",
+        "radius": 12,
+        "x": 1293.005,
+        "y": 999.451
+      },
+      {
+        "id": "uhlbehaviortree",
+        "radius": 12,
+        "x": 735.354,
+        "y": 1258.822
+      },
+      {
+        "id": "uhlstatetree",
+        "radius": 12,
+        "x": 949.556,
+        "y": 680.693
+      },
+      {
+        "id": "unreal-engine-5-c-expert-skills",
+        "radius": 12,
+        "x": 1382.363,
+        "y": 100.963
+      },
+      {
+        "id": "unreal-engine-skills-for-claude-code-plugin",
+        "radius": 12,
+        "x": 1379.456,
+        "y": 430.486
+      },
+      {
+        "id": "unreal-umg-design-system",
+        "radius": 12,
+        "x": 1199.517,
+        "y": 1255.247
+      },
+      {
+        "id": "utilityaiunreal",
+        "radius": 12,
+        "x": 651.058,
+        "y": 2163.619
+      },
+      {
+        "id": "vertex-lighting-plugin-for-unreal-engine-5",
+        "radius": 12,
+        "x": 632.509,
+        "y": 993.263
+      },
+      {
+        "id": "voxellandunreal",
+        "radius": 12,
+        "x": 95.19,
+        "y": 1915.03
+      },
+      {
+        "id": "webuserinterfaceunreal",
+        "radius": 12,
+        "x": 675.54,
+        "y": 1723.478
+      },
+      {
+        "id": "webview",
+        "radius": 12,
+        "x": 1228.326,
+        "y": 804.858
+      },
+      {
+        "id": "ziputility-unreal",
+        "radius": 12,
+        "x": 902.975,
+        "y": 1344.077
       }
     ]
   },
   "layoutAlgorithmVersion": 2,
-  "layoutFingerprint": "97ea1b4a98afd5cac8939c99aeb8bf298066d45f75f3781527bc4d052fd58a4c",
+  "layoutFingerprint": "786b238e695eaf84cf56b963f9608026dd486f78d7d1735295e666140224c1da",
   "schemaVersion": 1
 }

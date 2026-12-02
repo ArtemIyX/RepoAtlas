@@ -11,6 +11,7 @@ import { compileReadme, UnsupportedReadmeMarkup } from './repository-content-mar
 import {
   atomicWrite,
   cacheMatchesTarget,
+  cachedReadmePolicy,
   contentTargets,
   ensureAssetDirectory,
   githubBlobUrl,
@@ -52,6 +53,7 @@ export function cookRepositories(
     const repository: RepositoryContent = { ...entry.metadata }
 
     const readme = entry.readme
+    const readmePolicy = cachedReadmePolicy(approved?.readme, readme, entry.githubLicense)
     const ref = readme?.commit ?? readme?.ref
     if (readme && ref) {
       const { commit, path, markdown, sha256: digest, policyHash, notices } = readme
@@ -60,18 +62,18 @@ export function cookRepositories(
       repository.readme = { ...(commit && { commit }), path, sourceUrl }
       if (
         commit &&
-        approved?.readme &&
-        readmeLicenseMatches(readme, approved.readme, entry.githubLicense) &&
-        approved.readme.paths.includes(path) &&
+        readmePolicy &&
+        readmeLicenseMatches(readme, readmePolicy, entry.githubLicense) &&
+        readmePolicy.paths.includes(path) &&
         /\.(?:md|markdown)$/i.test(path) &&
-        policyHash === readmePolicyHash(approved.readme) &&
+        policyHash === readmePolicyHash(readmePolicy) &&
         markdown &&
         Buffer.byteLength(markdown) <= readmeLimit &&
         digest === sha256(markdown) &&
-        notices?.length === approved.readme.notices.length &&
+        notices?.length === readmePolicy.notices.length &&
         notices.every(
           (notice, index) =>
-            notice.path === approved.readme?.notices[index] &&
+            notice.path === readmePolicy.notices[index] &&
             Buffer.byteLength(notice.text) <= noticeLimit,
         )
       ) {
@@ -96,7 +98,7 @@ export function cookRepositories(
             }
             repository.readme.file = addFile(JSON.stringify(asset) + '\n', 'json')
             repository.readme.excerpt = excerpt
-            repository.readme.license = approved.readme.license
+            repository.readme.license = readmePolicy.license
           }
         } catch (error) {
           const reason =
@@ -127,14 +129,27 @@ export function cookRepositories(
 }
 
 function main() {
-  const { manifest, files } = cookRepositories(
-    contentTargets(),
-    readContentPolicy(),
-    readContentCache(),
-  )
+  const targets = contentTargets()
+  const cache = readContentCache()
+  const { manifest, files } = cookRepositories(targets, readContentPolicy(), cache)
   ensureAssetDirectory(assetDirectory)
   for (const [name, content] of files) atomicWrite(join(assetDirectory, name), content)
   atomicWrite(output, JSON.stringify(manifest) + '\n')
+
+  const cached = new Map(cache.map((entry) => [entry.metadata.id, entry]))
+  const coverage = { inline: 0, 'GitHub link': 0, 'no README': 0, unavailable: 0 }
+  for (const target of targets) {
+    const readme = manifest.repositories[target.id]?.readme
+    const entry = cached.get(target.id)
+    if (readme?.file) coverage.inline++
+    else if (readme?.sourceUrl) coverage['GitHub link']++
+    else if (entry?.readmeChecked && cacheMatchesTarget(entry, target)) coverage['no README']++
+    else coverage.unavailable++
+  }
+  console.log(
+    `README coverage (${targets.length} repositories): ` +
+      Object.entries(coverage).map(([label, count]) => `${count} ${label}`).join(', '),
+  )
 
   // Remove only content-addressed generated files, never directories or unrelated public assets.
   for (const entry of readdirSync(assetDirectory, { withFileTypes: true })) {

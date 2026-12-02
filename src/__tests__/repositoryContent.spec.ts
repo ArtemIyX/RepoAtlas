@@ -327,6 +327,57 @@ describe('repository content', () => {
     expect(cookRepositories([target], changed, cache).files.size).toBe(1)
   })
 
+  it('cooks an automatically licensed README with its notices and keeps ambiguous ones as links', async () => {
+    const root = 'https://api.github.com/repos/example/atlas'
+    let competingLicense = false
+    const fetcher: typeof fetch = async (input) => {
+      const address = String(input)
+      if (address === root) {
+        return Response.json({ ...repositoryJson(), license: { spdx_id: 'Apache-2.0' } })
+      }
+      if (address === `${root}/commits/main`) return Response.json({ sha: commit })
+      if (address === `${root}/readme?ref=${commit}`) {
+        return Response.json(fileJson('docs/README.md', markdown))
+      }
+      if (address === `${root}/license?ref=${commit}`) {
+        return Response.json({ ...fileJson('LICENSE', license), license: { spdx_id: 'Apache-2.0' } })
+      }
+      if (address === `${root}/contents/?ref=${commit}`) {
+        return Response.json([{ path: 'LICENSE', type: 'file' }, { path: 'NOTICE', type: 'file' }])
+      }
+      if (address === `${root}/contents/docs?ref=${commit}`) {
+        const files = [{ path: 'docs/README.md', type: 'file' }]
+        if (competingLicense) files.push({ path: 'docs/LICENSE', type: 'file' })
+        return Response.json(files)
+      }
+      const raw = `https://raw.githubusercontent.com/example/atlas/${commit}`
+      if (address === `${raw}/docs/README.md`) return new Response(markdown)
+      if (address === `${raw}/LICENSE`) return new Response(license)
+      if (address === `${raw}/NOTICE`) return new Response('Fixture notice')
+      throw new Error(`Unexpected request to ${address}`)
+    }
+    const github = createGitHubClient({ fetcher })
+    const snapshot = await refreshRepositories([target], {}, [], github)
+    const { manifest, files } = cookRepositories([target], {}, snapshot)
+    expect(manifest.repositories.atlas?.readme).toMatchObject({
+      commit,
+      license: 'Apache-2.0',
+      file: expect.stringMatching(/\.json$/),
+    })
+    expect(JSON.parse(String([...files.values()][0])).notices).toEqual([
+      { path: 'LICENSE', text: license, sourceUrl: `${url}/blob/${commit}/LICENSE` },
+      { path: 'NOTICE', text: 'Fixture notice', sourceUrl: `${url}/blob/${commit}/NOTICE` },
+    ])
+    expect(
+      cookRepositories([target], {}, [{ ...snapshot[0]!, githubLicense: 'MIT' }]).files.size,
+    ).toBe(0)
+
+    competingLicense = true
+    const ambiguous = await refreshRepositories([target], {}, [], github)
+    expect(ambiguous[0]?.readme).toEqual({ commit, path: 'docs/README.md' })
+    expect(cookRepositories([target], {}, ambiguous).files.size).toBe(0)
+  })
+
   it('discovers and retains a verified source link without caching unapproved README prose', async () => {
     let status = 200
     let responseUrl = url + '/blob/main/docs/README.md'
@@ -337,7 +388,7 @@ describe('repository content', () => {
           : new Response(null, { status })
       }
       expect(String(input)).toBe('https://api.github.com/repos/example/atlas')
-      return Response.json(repositoryJson())
+      return Response.json({ ...repositoryJson(), license: null })
     }
     const github = createGitHubClient({ fetcher })
     const snapshot = await refreshRepositories([target], {}, [], github)
@@ -375,7 +426,7 @@ describe('repository content', () => {
       }
       if (address.endsWith('/readme?ref=main')) return new Response(null, { status: 404 })
       expect(address).toBe('https://api.github.com/repos/example/atlas')
-      return Response.json(repositoryJson())
+      return Response.json({ ...repositoryJson(), license: null })
     }
     const cover = { ...coverPolicy, mode: 'reference' as const }
     const approved: ContentPolicy = { [metadata.slug]: { cover } }
