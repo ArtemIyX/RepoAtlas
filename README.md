@@ -87,7 +87,7 @@ For a running dev server, run `npm run cook:repositories` to apply the new snaps
 
 - The refresh checks the README selected by GitHub at a specific commit. Supported license IDs are MIT, ISC, Apache-2.0, BSD-2-Clause, and BSD-3-Clause. Automatic publishing checks for applicable license and notice files at that commit.
 - [Repository content policy](data/repository-content-policy.json) entries take precedence. Tracy uses a pinned README and a verified license notice. Cover approvals are separate and use an explicit source and digest.
-- The build sanitizes eligible Markdown and publishes it as a static asset. **Read full README** loads that asset on demand. **Read README on GitHub** is available when a source link was verified but the document could not be included inline. A profile with no README has no README action.
+- The build sanitizes eligible Markdown and publishes it as a static asset. **Read full README** loads it on demand. Supported public GitHub attachment images are downloaded during refresh and served with the site. Other images appear as individual links. **Read README on GitHub** appears when the document itself cannot be included inline.
 - A standard build can use the last valid snapshot offline. An enriched build refreshes before compiling. Review the build’s README coverage totals when coverage changes.
 
 ## Customize a fork

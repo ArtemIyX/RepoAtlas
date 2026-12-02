@@ -11,7 +11,12 @@ import type { Root as HtmlRoot, Element, ElementContent } from 'hast'
 import type { Root as MarkdownRoot } from 'mdast'
 import { unified } from 'unified'
 import { visit } from 'unist-util-visit'
-import { encodeRepositoryPath, githubBlobUrl } from './repository-content-model.ts'
+import {
+  encodeRepositoryPath,
+  githubBlobUrl,
+  isGitHubReadmeAttachment,
+  readmeAttachmentCount,
+} from './repository-content-model.ts'
 
 type MarkdownSource = {
   url: string
@@ -116,31 +121,6 @@ function pinnedImageUrl(href: string, source: MarkdownSource) {
   }
 }
 
-function isDecorativeImage(href: string | undefined, alt: string) {
-  if (/\b(?:diagram|chart|benchmark|screenshot|terminal|example image|illustration)\b/i.test(alt)) {
-    return false
-  }
-  if (
-    /\b(?:badge|logo|wordmark|banner|sponsor|avatar|coverage|build status|build size|npm (?:package|downloads?|version)|jsdelivr downloads?)\b/i.test(
-      alt,
-    )
-  ) {
-    return true
-  }
-  if (!href?.startsWith('https://')) return false
-  const { hostname, pathname } = new URL(href)
-  return (
-    /(^|\.)(?:shields\.io|badgesize\.io|badge\.fury\.io|coveralls\.io|codecov\.io|opencollective\.com|contrib\.rocks|packagephobia\.com|bundlephobia\.com|securityscorecards\.dev|dependabot\.com)$/i.test(
-      hostname,
-    ) ||
-    /^avatars\d*\.githubusercontent\.com$/i.test(hostname) ||
-    (hostname === 'github.com' && /^\/[^/]+\.png$/i.test(pathname)) ||
-    /(?:^|[\/_.-])(?:badge|badges|logo|logos|wordmark|banner|sponsor|sponsors|techsponsors|backers|contributors|icon|icons)(?:$|[\/_.-])/i.test(
-      pathname,
-    )
-  )
-}
-
 function headingText(node: ElementContent): string {
   if (node.type === 'text') return node.value
   if (node.type !== 'element') return ''
@@ -149,7 +129,10 @@ function headingText(node: ElementContent): string {
     : node.children.map(headingText).join('')
 }
 
-function rewriteReadme(source: MarkdownSource) {
+function rewriteReadme(
+  source: MarkdownSource,
+  attachmentAsset?: (url: string) => string | undefined,
+) {
   return (tree: HtmlRoot) => {
     visit(tree, 'element', (node) => {
       if (
@@ -197,7 +180,10 @@ function rewriteReadme(source: MarkdownSource) {
         const src = node.properties.src
         const alt = typeof node.properties.alt === 'string' ? node.properties.alt.trim() : ''
         const href = typeof src === 'string' ? hrefForReadme(src, source, anchors) : undefined
-        const image = href ? pinnedImageUrl(href, source) : undefined
+        const image =
+          href && isGitHubReadmeAttachment(href)
+            ? attachmentAsset?.(href)
+            : href && pinnedImageUrl(href, source)
         if (image) {
           node.properties = {
             src: image,
@@ -208,11 +194,14 @@ function rewriteReadme(source: MarkdownSource) {
           }
           return
         }
-        if (!isDecorativeImage(href, alt)) throw new UnsupportedReadmeMarkup()
+        const imageLink = href?.startsWith('https://')
+          ? href
+          : githubBlobUrl(source.url, source.commit, source.path)
         const inLink = parent?.type === 'element' && parent.tagName === 'a'
-        node.tagName = href && !inLink ? 'a' : 'span'
-        node.properties = href && !inLink ? { href } : {}
-        node.children = [{ type: 'text', value: alt || 'Image on GitHub' }]
+        if (inLink && !parent.properties.href) parent.properties.href = imageLink
+        node.tagName = inLink ? 'span' : 'a'
+        node.properties = inLink ? {} : { href: imageLink }
+        node.children = [{ type: 'text', value: alt || 'View image' }]
       }
     })
   }
@@ -281,13 +270,32 @@ function excerpt(tree: MarkdownRoot, description: string | null) {
 
 export class UnsupportedReadmeMarkup extends Error {}
 
-export function compileReadme(markdown: string, source: MarkdownSource) {
-  const processor = unified()
+function markdownProcessor() {
+  return unified()
     .use(remarkParse)
     .use(remarkGfm)
     .use(remarkRehype, { allowDangerousHtml: true })
     .use(rehypeRaw)
-    .use(() => rewriteReadme(source))
+}
+
+export function findReadmeAttachments(markdown: string) {
+  const processor = markdownProcessor()
+  const urls = new Set<string>()
+  visit(processor.runSync(processor.parse(markdown)), 'element', (node) => {
+    if (node.tagName !== 'img' || typeof node.properties.src !== 'string') return
+    const src = node.properties.src.trim()
+    if (isGitHubReadmeAttachment(src)) urls.add(new URL(src).href)
+  })
+  return [...urls].slice(0, readmeAttachmentCount)
+}
+
+export function compileReadme(
+  markdown: string,
+  source: MarkdownSource,
+  attachmentAsset?: (url: string) => string | undefined,
+) {
+  const processor = markdownProcessor()
+    .use(() => rewriteReadme(source, attachmentAsset))
     .use(rehypeSanitize, sanitation)
     .use(rehypeStringify)
   const tree = processor.parse(markdown)

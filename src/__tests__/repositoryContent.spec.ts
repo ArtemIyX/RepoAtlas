@@ -156,13 +156,87 @@ describe('repository content', () => {
     expect(excerpt).toContain('Repository Atlas maps links')
   })
 
-  it.each([
-    '<iframe src="https://example.com/tutorial"></iframe>',
-    '![Explainer](https://elsewhere.example/feature.png)',
-    '![Diagram](https://raw.githubusercontent.com/another/project/main/diagram.png)',
-    '![Benchmark chart](benchmark.svg)',
-  ])('keeps the pinned source link when %s cannot be shown in full', (embed) => {
-    const input = '# Docs\n\nSome normal prose.\n\n' + embed
+  it('renders the README with individual links for unsupported images', () => {
+    const { html } = compileReadme(
+      [
+        '# Documentation',
+        '![Diagram](https://raw.githubusercontent.com/another/project/main/diagram.png)',
+        '![Benchmark chart](benchmark.svg)',
+        '<img src="javascript:alert(1)" alt="Unsafe image">',
+      ].join('\n\n'),
+      source,
+    )
+    expect(html).toContain('<h1 id="readme-documentation">Documentation</h1>')
+    expect(html).toContain(
+      'href="https://raw.githubusercontent.com/another/project/main/diagram.png"',
+    )
+    expect(html).toContain(`href="${url}/blob/${commit}/docs/benchmark.svg"`)
+    expect(html).toContain(`href="${url}/blob/${commit}/docs/README.md">Unsafe image</a>`)
+    expect(html).not.toContain('<img')
+    expect(html).not.toContain('javascript:')
+  })
+
+  it('mirrors valid GitHub attachments and links rejected ones without sending the token', async () => {
+    const imageBase = 'https://github.com/user-attachments/assets/00000000-0000-0000-0000-'
+    const supported = imageBase + '000000000001'
+    const unsupported = imageBase + '000000000002'
+    const offHost = imageBase + '000000000003'
+    const redirect =
+      'https://github-production-user-asset-6210df.s3.amazonaws.com/example?signature=temporary'
+    const readmeMarkdown = [
+      '# Guide',
+      '![Screenshot][attached]',
+      `[attached]: ${supported}`,
+      `<img alt="Vector image" src="${unsupported}">`,
+      `![External redirect](${offHost})`,
+      `![Duplicate](${supported})`,
+    ].join('\n\n')
+    const entry: CachedEntry = {
+      ...cached,
+      readme: {
+        ...cached.readme!,
+        markdown: readmeMarkdown,
+        sha256: sha256(readmeMarkdown),
+        selectionVerified: true,
+      },
+    }
+    const imageRequests: string[] = []
+    const fetcher: typeof fetch = async (input, init) => {
+      const address = String(input)
+      if (address.endsWith('/commits/main')) return Response.json({ sha: commit })
+      expect(new Headers(init?.headers).get('authorization')).toBeNull()
+      expect(init?.redirect).toBe('manual')
+      imageRequests.push(address)
+      if (address === supported) return Response.redirect(redirect)
+      if (address === unsupported)
+        return new Response('<svg></svg>', { headers: { 'content-type': 'image/svg+xml' } })
+      if (address === offHost) return Response.redirect('https://example.com/untrusted.png')
+      if (address === redirect)
+        return new Response(new Uint8Array(preview), { headers: { 'content-type': 'image/png' } })
+      throw new Error(`Unexpected request to ${address}`)
+    }
+    const github = createGitHubClient({ fetcher, token: 'fixture-token' })
+    const snapshot = await github.readme(metadata, readme, 'MIT', entry.readme)
+    expect(imageRequests).toEqual([supported, redirect, unsupported, offHost])
+    expect(snapshot?.attachments?.map((image) => image.url)).toEqual([supported])
+
+    const cooked = cookRepositories([target], policy, [{ ...entry, readme: snapshot }])
+    const imageFile = `${sha256(preview)}.png`
+    const readmeFile = cooked.manifest.repositories.atlas?.readme?.file?.split('/').pop() ?? ''
+    const { html } = JSON.parse(String(cooked.files.get(readmeFile)))
+    expect(cooked.files.get(imageFile)).toEqual(preview)
+    expect(cooked.files.size).toBe(2)
+    expect(html).toContain(`src="./repository-content/${imageFile}" alt="Screenshot"`)
+    expect(html).toContain(`href="${unsupported}">Vector image</a>`)
+    expect(html).toContain(`href="${offHost}">External redirect</a>`)
+    expect(html).not.toContain('signature=temporary')
+
+    await github.readme(metadata, readme, 'MIT', snapshot)
+    expect(imageRequests.filter((address) => address === supported)).toHaveLength(1)
+  })
+
+  it('keeps the pinned source link when an iframe cannot be shown in full', () => {
+    const input = '# Docs\n\nSome normal prose.\n\n<iframe src="https://example.com/tutorial"></iframe>'
     const entry = {
       ...cached,
       readme: { ...cached.readme!, markdown: input, sha256: sha256(input) },
